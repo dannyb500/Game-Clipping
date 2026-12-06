@@ -1,0 +1,311 @@
+#include "ClipEngine.h"
+#include "Capture.h"
+#include "Converter.h"
+#include "ToneMapper.h"
+#include "Encoder.h"
+#include "PacketBuffer.h"
+#include "AudioCapture.h"
+#include "AudioEncoder.h"
+#include "AudioBuffer.h"
+#include "Muxer.h"
+#include "Clock.h"
+#include <windows.h>
+#include <cstdio>
+#include <cmath>
+#include <algorithm>
+#include <thread>
+#include <atomic>
+#include <mutex>
+#include <chrono>
+
+// ---------- Settings ----------
+static const int FPS_OUT = 60;
+static const int BITRATE = 20'000'000;   // video, bits per second
+static const int AUDIO_BITRATE = 192'000;      // 96000, 128000, 160000 or 192000
+
+// ---------- Engine state ----------
+static std::thread       g_thread;
+static std::atomic<bool> g_running = false;
+static int               g_clipSeconds = 30;
+static std::atomic<int>  g_width = 0, g_height = 0;
+
+static PacketBuffer      g_video;        // encoded video, last ~30 s
+static AudioBuffer       g_audioBuf;     // encoded audio, last ~35 s
+
+static AudioCapture      g_audio;
+static AudioEncoder      g_aac;
+static bool              g_aacReady = false;
+static LONGLONG          g_audioStart = -1;  // time of the first audio sample
+static LONGLONG          g_audioPos = 0;     // sample frames encoded so far
+static ComPtr<IMFMediaType> g_aacType;       // copy of the AAC format, for saving
+static std::mutex        g_aacTypeLock;
+
+// ---------- Stats for the console ----------
+static std::atomic<int>       g_packets = 0;
+static std::atomic<long long> g_bytes = 0;
+static std::atomic<float>     g_audioPeak = 0.0f;
+static std::atomic<int>       g_aacPackets = 0;
+
+// Safety net: if the process exits without Engine_Stop, don't abort()
+struct ThreadGuard
+{
+    ~ThreadGuard()
+    {
+        if (g_thread.joinable()) { g_running = false; g_thread.detach(); }
+    }
+};
+static ThreadGuard g_threadGuard;
+
+// ================= Audio =================
+
+// Called by AudioCapture on its own thread, with a continuous stream (gaps already filled)
+static void OnAudio(const float* samples, UINT32 frames, LONGLONG time)
+{
+    int channels = g_audio.Channels();
+    int rate = g_audio.SampleRate();
+
+    float peak = 0.0f;
+    for (UINT32 i = 0; i < frames * (UINT32)channels; i++)
+        peak = (std::max)(peak, fabsf(samples[i]));
+    if (peak > g_audioPeak) g_audioPeak = peak;
+
+    // Create the AAC encoder on this thread the first time
+    if (!g_aacReady)
+    {
+        g_aacReady = g_aac.Init(rate, channels, AUDIO_BITRATE);
+        if (!g_aacReady) return;
+
+        std::lock_guard<std::mutex> g(g_aacTypeLock);
+        MFCreateMediaType(&g_aacType);
+        g_aac.OutputType()->CopyAllItems(g_aacType.Get());
+    }
+
+    // Timestamps: start at the real (QPC) time of the first sample, then count samples.
+    // Counting keeps the audio perfectly continuous; the silence filling keeps it on time.
+    if (g_audioStart < 0) g_audioStart = time;
+    LONGLONG t = g_audioStart + g_audioPos * 10'000'000LL / rate;
+    g_audioPos += frames;
+
+    std::vector<AudioPacket> packets;
+    g_aac.Encode(samples, frames, t, packets);
+    for (auto& p : packets)
+    {
+        g_aacPackets++;
+        g_audioBuf.Push(std::move(p));
+    }
+}
+
+// ================= Video =================
+
+static void CaptureLoop()
+{
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    Capture cap;
+    if (!cap.Init()) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
+    g_width = cap.Width();
+    g_height = cap.Height();
+
+    Converter conv;
+    if (!conv.Init(cap.Device(), cap.Width(), cap.Height())) { CoUninitialize(); return; }
+
+    ToneMapper tone;
+    if (!tone.Init(cap.Device())) { CoUninitialize(); return; }
+
+    const LONGLONG FRAME_DUR = 10'000'000LL / FPS_OUT;   // one frame in 100ns units
+
+    // Copy of the latest screen image (SDR, BGRA). Re-sent when nothing changes.
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = cap.Width();  td.Height = cap.Height();
+    td.MipLevels = 1;        td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    ComPtr<ID3D11Texture2D> lastFrame;
+    cap.Device()->CreateTexture2D(&td, nullptr, &lastFrame);
+
+    ComPtr<ID3D11Texture2D> hdrCopy;   // created on the first HDR frame
+
+    // Pool of NV12 textures, used in rotation (the encoder may still be reading older ones)
+    const int POOL = 8;
+    ComPtr<ID3D11Texture2D> pool[POOL];
+    for (auto& t : pool) conv.CreateNV12Texture(t);
+
+    Encoder enc;
+    bool ok = enc.Init(cap.Device(), cap.Width(), cap.Height(), FPS_OUT, BITRATE,
+        [](EncodedPacket&& p)
+        {
+            g_packets++;
+            g_bytes += p.data.size();
+            g_video.Push(std::move(p));
+        });
+    if (!ok) { printf("[engine] encoder init failed\n"); CoUninitialize(); return; }
+
+    bool haveFrame = false;
+    LONGLONG frameIndex = 0;
+    LONGLONG startQpc = 0;   // real time of frame 0 (same clock as the audio)
+    auto start = std::chrono::steady_clock::now();
+    auto lastPrint = start;
+
+    while (g_running)
+    {
+        // When is the next frame due?
+        auto nextTick = start + std::chrono::microseconds(frameIndex * 1'000'000 / FPS_OUT);
+        auto now = std::chrono::steady_clock::now();
+        UINT waitMs = !haveFrame ? 100
+            : now < nextTick ? (UINT)std::chrono::duration_cast<std::chrono::milliseconds>(nextTick - now).count()
+            : 0;
+
+        // Grab a new screen image if one arrives before then
+        ComPtr<ID3D11Texture2D> frame;
+        LONGLONG t = 0;
+        HRESULT hr = cap.AcquireFrame(frame, t, waitMs);
+        if (hr == S_OK)
+        {
+            D3D11_TEXTURE2D_DESC fd;
+            frame->GetDesc(&fd);
+
+            if (fd.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)
+            {
+                // HDR: copy into a texture the shader can read, then tone map into lastFrame
+                if (!hdrCopy)
+                {
+                    D3D11_TEXTURE2D_DESC hd = fd;
+                    hd.Usage = D3D11_USAGE_DEFAULT;
+                    hd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                    hd.CPUAccessFlags = 0;
+                    hd.MiscFlags = 0;
+                    cap.Device()->CreateTexture2D(&hd, nullptr, &hdrCopy);
+                    printf("[engine] HDR frames detected, tone mapping on\n");
+                }
+                cap.Context()->CopyResource(hdrCopy.Get(), frame.Get());
+                tone.Process(hdrCopy.Get(), lastFrame.Get(), cap.SdrWhiteNits());
+            }
+            else
+            {
+                cap.Context()->CopyResource(lastFrame.Get(), frame.Get());
+            }
+            cap.ReleaseFrame();
+
+            if (!haveFrame)
+            {
+                haveFrame = true;
+                start = std::chrono::steady_clock::now();
+                startQpc = Qpc100ns();
+                printf("[engine] first frame received\n");
+            }
+        }
+        else if (hr == DXGI_ERROR_ACCESS_LOST)
+        {
+            printf("[engine] access lost, reinitialising\n");
+            cap = Capture();
+            if (!cap.Init()) Sleep(500);
+        }
+
+        // Status print, once a second
+        now = std::chrono::steady_clock::now();
+        if (now - lastPrint >= std::chrono::seconds(1))
+        {
+            printf("[engine] video %d fps, %.2f MB/s, buffer %.1fs | audio %d pkt/s, peak %.2f, buffer %.1fs\n",
+                g_packets.exchange(0), g_bytes.exchange(0) / 1048576.0, g_video.Seconds(),
+                g_aacPackets.exchange(0), g_audioPeak.exchange(0.0f), g_audioBuf.Seconds());
+            cap.RefreshSdrWhite();
+            lastPrint = now;
+        }
+
+        if (!haveFrame) continue;
+
+        // Time for the next frame? Convert + send to the encoder
+        now = std::chrono::steady_clock::now();
+        if (now >= nextTick)
+        {
+            auto& tex = pool[frameIndex % POOL];
+            conv.Convert(lastFrame.Get(), tex.Get());
+            enc.Submit(tex.Get(), startQpc + frameIndex * FRAME_DUR, FRAME_DUR);
+            frameIndex++;
+
+            // If we fell far behind (e.g. the PC stalled), skip ahead instead of catching up
+            LONGLONG due = std::chrono::duration_cast<std::chrono::microseconds>(now - start).count() * FPS_OUT / 1'000'000;
+            if (due - frameIndex > 6) frameIndex = due;
+        }
+    }
+
+    enc.Shutdown();
+    cap.ReleaseFrame();
+    CoUninitialize();
+}
+
+// ================= Exported functions =================
+
+CLIP_API int Engine_Version() { return 7; }
+
+CLIP_API int Engine_Start(int clipSeconds)
+{
+    if (g_running) return 0;
+    g_clipSeconds = clipSeconds;
+
+    g_video.SetMaxDuration(clipSeconds * 10'000'000LL);
+    g_video.Clear();
+    g_audioBuf.SetMaxDuration((clipSeconds + 5) * 10'000'000LL);
+    g_audioBuf.Clear();
+
+    g_aacReady = false;
+    g_audioStart = -1;
+    g_audioPos = 0;
+    if (!g_audio.Start(OnAudio))
+        printf("[engine] audio capture failed, continuing without audio\n");
+
+    g_running = true;
+    g_thread = std::thread(CaptureLoop);
+    printf("[engine] started, buffer = %d seconds\n", clipSeconds);
+    return 0;
+}
+
+CLIP_API void Engine_Stop()
+{
+    if (!g_running) return;
+    g_running = false;
+    if (g_thread.joinable()) g_thread.join();
+
+    g_audio.Stop();
+    g_aac.Shutdown();
+    {
+        std::lock_guard<std::mutex> g(g_aacTypeLock);
+        g_aacType.Reset();
+    }
+    printf("[engine] stopped\n");
+}
+
+CLIP_API int Engine_SaveClip(const wchar_t* path)
+{
+    auto video = g_video.Snapshot();
+    if (video.empty()) { printf("[save] buffer is empty\n"); return 1; }
+
+    // Start at the last keyframe that is at least clipSeconds before the end
+    LONGLONG end = video.back().time + video.back().duration;
+    LONGLONG want = end - g_clipSeconds * 10'000'000LL;
+    size_t startIdx = 0;
+    for (size_t i = 0; i < video.size(); i++)
+        if (video[i].keyframe && video[i].time <= want) startIdx = i;
+
+    LONGLONG clipStart = video[startIdx].time;
+
+    // The audio that covers the same time span
+    auto audio = g_audioBuf.Range(clipStart, end);
+    ComPtr<IMFMediaType> aType;
+    {
+        std::lock_guard<std::mutex> g(g_aacTypeLock);
+        aType = g_aacType;
+    }
+
+    wprintf(L"[save] %.1fs, %zu video + %zu audio packets -> %s\n",
+        (end - clipStart) / 1e7, video.size() - startIdx, audio.size(), path);
+
+    HRESULT hr = WriteMp4(path, video, startIdx, audio, aType.Get(),
+        g_width, g_height, FPS_OUT, BITRATE);
+    if (FAILED(hr)) return 2;
+
+    printf("[save] done\n");
+    return 0;
+}

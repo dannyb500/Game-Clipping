@@ -1,0 +1,15 @@
+﻿using System.Runtime.InteropServices;
+
+namespace Game_Clipping
+{
+    internal static class ClipEngine
+    {
+        private const string Dll = "ClipEngine.dll";
+
+        [DllImport(Dll)] public static extern int Engine_Version();
+        [DllImport(Dll)] public static extern int Engine_Start(int clipSeconds);
+        [DllImport(Dll)] public static extern void Engine_Stop();
+        [DllImport(Dll, CharSet = CharSet.Unicode)]
+        public static extern int Engine_SaveClip(string path);
+    }
+}

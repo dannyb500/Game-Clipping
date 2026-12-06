@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Game Clipping (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "Game Clipping (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

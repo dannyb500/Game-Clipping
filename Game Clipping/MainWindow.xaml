@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Game_Clipping.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Game_Clipping"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Title="Game Clipping">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid Padding="24" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Games" Style="{StaticResource TitleTextBlockStyle}"/>
+            <TextBlock x:Name="StatusText" Text="No game running" Opacity="0.7"/>
+        </StackPanel>
+        
+        <GridView Grid.Row="1" SelectionMode="Single">
+            <StackPanel Width="140" Spacing="8" Padding="8">
+                <Border Height="140" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                <TextBlock Text="Roblox" HorizontalAlignment="Center"/>
+            </StackPanel>
+            <StackPanel Width="140" Spacing="8" Padding="8">
+                <Border Height="140" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                <TextBlock Text="Counter-Strike 2" HorizontalAlignment="Center"/>
+            </StackPanel>
+        </GridView>
+    </Grid>
+</Window>
