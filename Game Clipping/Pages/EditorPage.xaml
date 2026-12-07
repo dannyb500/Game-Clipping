@@ -43,12 +43,19 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Stretch="Uniform">
+                <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Stretch="Uniform" SizeChanged="Player_SizeChanged">
                     <!-- Only the controls a clip editor needs: no cast, zoom or mini-player buttons -->
                     <MediaPlayerElement.TransportControls>
                         <MediaTransportControls x:Name="PlayerControls" Loaded="Controls_Loaded" />
                     </MediaPlayerElement.TransportControls>
                 </MediaPlayerElement>
+
+                <!-- Vertical crop preview: darkens what the 9:16 frame cuts off -->
+                <Canvas x:Name="CropOverlay" IsHitTestVisible="False" Visibility="Collapsed">
+                    <Rectangle x:Name="CropLeft" Fill="#A6000000" />
+                    <Rectangle x:Name="CropRight" Fill="#A6000000" />
+                    <Rectangle x:Name="CropFrame" Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="2" />
+                </Canvas>
 
                 <!-- Trim timeline: drag the two handles -->
                 <Grid x:Name="TrimTrack" Grid.Row="1" Height="56" CornerRadius="6"
@@ -97,7 +104,7 @@
                         <ComboBoxItem Content="Vertical 9:16 (TikTok, Shorts)" />
                     </ComboBox>
                     <StackPanel x:Name="CropPanel" Visibility="Collapsed">
-                        <Slider x:Name="CropSlider" Header="Which part to keep" Minimum="0" Maximum="100" Value="50" StepFrequency="1" />
+                        <Slider x:Name="CropSlider" Header="Which part to keep" Minimum="0" Maximum="100" Value="50" StepFrequency="1" ValueChanged="CropSlider_ValueChanged" />
                         <Grid>
                             <TextBlock Text="Left" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                             <TextBlock Text="Middle" FontSize="12" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

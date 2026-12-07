@@ -20,6 +20,7 @@ namespace Game_Clipping.Pages
     {
         private string? clipPath;
         private double duration;          // seconds
+        private uint videoW, videoH;      // clip size, for the crop preview
         private double start, end;        // trim range, seconds
         private bool updating;            // stops the NumberBoxes and handles from fighting each other
         private DispatcherQueueTimer? playheadTimer;
@@ -38,6 +39,7 @@ namespace Game_Clipping.Pages
 
             var file = await StorageFile.GetFileFromPathAsync(clipPath);
             var props = await file.Properties.GetVideoPropertiesAsync();
+            videoW = props.Width; videoH = props.Height;
             duration = props.Duration.TotalSeconds;
             start = 0;
             end = duration;
@@ -215,6 +217,30 @@ namespace Game_Clipping.Pages
             OptionsNote.Visibility = Speed < 1 ? Visibility.Visible : Visibility.Collapsed;
             OptionsNote.Text = "Slow motion has no sound. Works best on 60 fps clips.";
             if (LengthText != null && duration > 0) Refresh();
+            UpdateCropOverlay();
+        }
+
+        private void CropSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e) => UpdateCropOverlay();
+        private void Player_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCropOverlay();
+
+        // Where the video sits inside the player (it's letterboxed), then shade outside the 9:16 window
+        private void UpdateCropOverlay()
+        {
+            if (CropOverlay == null) return;
+            bool show = Vertical && videoW > 0 && videoH > 0 && Player.ActualWidth > 0;
+            CropOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!show) return;
+
+            double scale = Math.Min(Player.ActualWidth / videoW, Player.ActualHeight / videoH);
+            double vw = videoW * scale, vh = videoH * scale;
+            double vx = (Player.ActualWidth - vw) / 2, vy = (Player.ActualHeight - vh) / 2;
+            double cw = vh * 9 / 16;
+            double cx = vx + (vw - cw) * CropPosition;
+
+            void Place(Microsoft.UI.Xaml.Shapes.Rectangle r, double x, double w) { Canvas.SetLeft(r, x); Canvas.SetTop(r, vy); r.Width = Math.Max(0, w); r.Height = vh; }
+            Place(CropLeft, vx, cx - vx);
+            Place(CropRight, cx + cw, vx + vw - (cx + cw));
+            Place(CropFrame, cx, cw);
         }
 
         private async void Gif_Click(object sender, RoutedEventArgs e)

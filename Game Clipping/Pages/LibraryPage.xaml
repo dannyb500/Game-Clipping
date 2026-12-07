@@ -162,7 +162,7 @@
 
                 <GridView.ItemTemplate>
                     <DataTemplate x:DataType="models:ClipItem">
-                        <Grid Width="206" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited"
+                        <Grid Width="206" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited" PointerMoved="Card_PointerMoved"
                               Padding="8" CornerRadius="8" BorderThickness="1"
                               Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
@@ -178,6 +178,9 @@
                                 <Grid Height="107" CornerRadius="6"
                                       Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                                     <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                                    <!-- Hover preview: frames from where the mouse is, left = start, right = end -->
+                                    <Image x:Name="PreviewImage" Stretch="UniformToFill" Visibility="Collapsed" />
+                                    <Rectangle x:Name="PreviewLine" Width="2" HorizontalAlignment="Left" Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
 
                                     <!-- Length, top left -->
                                     <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6"
@@ -260,6 +263,14 @@
                         <HyperlinkButton Content="Select all shown" Padding="0" Click="SelectAll_Click" />
                         <HyperlinkButton Content="Clear" Padding="0" Click="ClearSelection_Click" />
                     </StackPanel>
+                    <Button x:Name="MontageButton" HorizontalAlignment="Stretch" Click="Montage_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE71B;" FontSize="14" />
+                            <TextBlock Text="Join into one video" />
+                        </StackPanel>
+                    </Button>
+                    <ProgressBar x:Name="MontageProgress" Maximum="100" Visibility="Collapsed" />
+                    <TextBlock x:Name="MontageStatus" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="Tip: press Delete to remove the selected clips" FontSize="12" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>

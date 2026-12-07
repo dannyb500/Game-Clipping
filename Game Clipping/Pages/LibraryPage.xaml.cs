@@ -291,6 +291,40 @@ namespace Game_Clipping.Pages
             }
         }
 
+        // ---------- Montage: join the selected clips, oldest first ----------
+        private async void Montage_Click(object sender, RoutedEventArgs e)
+        {
+            var clips = SelectedClips().OrderBy(c => c.Created).ToList();
+            if (clips.Count < 2) return;
+            MontageButton.IsEnabled = false;
+            MontageProgress.Value = 0;
+            MontageProgress.Visibility = Visibility.Visible;
+            MontageStatus.Text = $"Joining {clips.Count} clips…";
+            try
+            {
+                var comp = new Windows.Media.Editing.MediaComposition();
+                foreach (var c in clips)
+                    comp.Clips.Add(await Windows.Media.Editing.MediaClip.CreateFromFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(c.FilePath)));
+
+                // Named like a clip so the Library shows it under "Montage"
+                var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(ClipperState.ClipFolder);
+                var dst = await folder.CreateFileAsync($"Montage_{DateTime.Now:yyyyMMdd_HHmmss}_montage.mp4", Windows.Storage.CreationCollisionOption.GenerateUniqueName);
+                var profile = await Windows.Media.MediaProperties.MediaEncodingProfile.CreateFromFileAsync(
+                    await Windows.Storage.StorageFile.GetFileFromPathAsync(clips[0].FilePath));   // same size and quality as the clips
+
+                await comp.RenderToFileAsync(dst, Windows.Media.Editing.MediaTrimmingPreference.Precise, profile)
+                          .AsTask(new Progress<double>(p => MontageProgress.Value = p));
+                MontageStatus.Text = $"Saved as {dst.Name}";
+                await LoadClipsAsync();
+            }
+            catch (Exception ex) { MontageStatus.Text = $"Couldn't join them: {ex.Message}"; }
+            finally
+            {
+                MontageButton.IsEnabled = true;
+                MontageProgress.Visibility = Visibility.Collapsed;
+            }
+        }
+
         private async void DeleteSelected_Click(object sender, RoutedEventArgs e) => await DeleteClipsAsync(SelectedClips());
 
         private void SetSelected(ClipItem? clip)
@@ -312,8 +346,56 @@ namespace Game_Clipping.Pages
         private void Card_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => SetHover((Grid)sender, true);
         private void Card_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => SetHover((Grid)sender, false);
 
+        // ---------- Hover preview: move across a thumbnail to scrub through the clip ----------
+        private static readonly Dictionary<string, Windows.Media.Editing.MediaComposition> previewCache = new();
+        private DateTime lastPreview;
+        private bool previewBusy;
+
+        private async void Card_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            var card = (Grid)sender;
+            if (card.DataContext is not ClipItem clip || clip.DurationSeconds is not double length) return;
+            if (card.FindName("PreviewImage") is not Image preview || card.FindName("PreviewLine") is not Microsoft.UI.Xaml.Shapes.Rectangle line) return;
+            var thumb = (FrameworkElement)preview.Parent;
+
+            double x = e.GetCurrentPoint(thumb).Position.X;
+            double fraction = Math.Clamp(x / Math.Max(1, thumb.ActualWidth), 0, 1);
+            line.Visibility = Visibility.Visible;
+            line.Margin = new Thickness(fraction * thumb.ActualWidth, 0, 0, 0);
+
+            if (previewBusy || DateTime.Now - lastPreview < TimeSpan.FromMilliseconds(120)) return;   // don't flood the decoder
+            previewBusy = true;
+            lastPreview = DateTime.Now;
+            try
+            {
+                if (!previewCache.TryGetValue(clip.FilePath, out var comp))
+                {
+                    var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(clip.FilePath);
+                    comp = new Windows.Media.Editing.MediaComposition();
+                    comp.Clips.Add(await Windows.Media.Editing.MediaClip.CreateFromFileAsync(file));
+                    previewCache[clip.FilePath] = comp;
+                }
+                using var frame = await comp.GetThumbnailAsync(TimeSpan.FromSeconds(fraction * length * 0.98), 320, 180,
+                                                               Windows.Media.Editing.VideoFramePrecision.NearestKeyFrame);
+                var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                await bmp.SetSourceAsync(frame);
+                if (line.Visibility == Visibility.Visible)   // still hovering
+                {
+                    preview.Source = bmp;
+                    preview.Visibility = Visibility.Visible;
+                }
+            }
+            catch { }
+            finally { previewBusy = false; }
+        }
+
         private static void SetHover(Grid card, bool on)
         {
+            if (!on)
+            {
+                if (card.FindName("PreviewImage") is Image p) p.Visibility = Visibility.Collapsed;
+                if (card.FindName("PreviewLine") is Microsoft.UI.Xaml.Shapes.Rectangle l) l.Visibility = Visibility.Collapsed;
+            }
             card.Translation = on ? new System.Numerics.Vector3(0, -3, 16) : System.Numerics.Vector3.Zero;   // z = shadow depth
             if (card.FindName("HoverOverlay") is UIElement overlay) overlay.Opacity = on ? 1 : 0;
         }
