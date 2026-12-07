@@ -35,6 +35,7 @@ namespace Game_Clipping.Sharing
             options.Items.Add($"Original · {originalMB:0} MB (no compression)");
             foreach (var (label, mb) in Sizes) options.Items.Add(label);
             options.Items.Add("Custom");
+            options.Items.Add($"GIF · 480 px, 15 fps, first {Math.Min(GifExporter.MaxSeconds, (int)Math.Ceiling(seconds))} s");
 
             var custom = new NumberBox
             {
@@ -67,6 +68,7 @@ namespace Game_Clipping.Sharing
             };
 
             // ---------- Which size is picked ----------
+            bool IsGif() => options.SelectedIndex == Sizes.Length + 2;
             double? TargetMB() => options.SelectedIndex switch
             {
                 0 => null,                                                     // original
@@ -78,7 +80,12 @@ namespace Game_Clipping.Sharing
             {
                 custom.Visibility = options.SelectedIndex == Sizes.Length + 1 ? Visibility.Visible : Visibility.Collapsed;
                 double? mb = TargetMB();
-                if (mb == null)
+                if (IsGif())
+                {
+                    estimate.Text = "Loops, works anywhere images do. GIFs look worse than video and get big fast, so it's kept small.";
+                    dialog.PrimaryButtonText = "Make GIF and copy";
+                }
+                else if (mb == null)
                 {
                     estimate.Text = "Copies the clip exactly as it is.";
                     dialog.PrimaryButtonText = "Copy";
@@ -117,7 +124,18 @@ namespace Game_Clipping.Sharing
                 double? mb = TargetMB();
                 try
                 {
-                    if (mb == null || mb >= originalMB)
+                    if (IsGif())
+                    {
+                        cancel = new CancellationTokenSource();
+                        options.IsEnabled = custom.IsEnabled = false;
+                        dialog.IsPrimaryButtonEnabled = false;
+                        progress.Visibility = Visibility.Visible;
+                        status.Visibility = Visibility.Visible;
+                        status.Text = "Making the GIF…";
+                        result = await GifExporter.ExportAsync(clip.FilePath, 0, seconds, 480, 15,
+                            new Progress<double>(p => progress.Value = p), cancel.Token);
+                    }
+                    else if (mb == null || mb >= originalMB)
                     {
                         result = clip.FilePath;
                     }

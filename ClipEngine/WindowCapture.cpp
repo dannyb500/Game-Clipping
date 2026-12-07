@@ -11,6 +11,7 @@ namespace wgx = winrt::Windows::Graphics::DirectX;
 
 bool WindowCapture::Init(ID3D11Device* device, HWND window, bool hdr)
 {
+    m_closed = false;   // (Init can be called again after Close)
     try
     {
         if (!wgc::GraphicsCaptureSession::IsSupported())

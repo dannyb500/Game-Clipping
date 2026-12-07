@@ -140,6 +140,18 @@ static void EnsureTexture(ID3D11Device* dev, ComPtr<ID3D11Texture2D>& tex, UINT 
     dev->CreateTexture2D(&td, nullptr, &tex);
 }
 
+// Does this window cover its whole monitor? (a full-screen or borderless full-screen game)
+static bool IsFullscreenWindow(HWND w)
+{
+    if (!w || !IsWindow(w) || IsIconic(w)) return false;
+    RECT r;
+    if (!GetWindowRect(w, &r)) return false;
+    MONITORINFO mi{ sizeof(mi) };
+    if (!GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mi)) return false;
+    return r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top
+        && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom;
+}
+
 static void CaptureLoop()
 {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -147,7 +159,11 @@ static void CaptureLoop()
     // Game window mode, or whole monitor? Either way, use the monitor the game is on
     HWND target = g_targetWindow;
     bool hasTarget = target != nullptr && IsWindow(target);
-    bool windowMode = hasTarget && g_windowOnly;
+    // "Game window" mode, but the game is full screen? Then its window IS the monitor: record the
+    // monitor instead, which also works for exclusive full screen (window capture can go black there).
+    bool wantWindow = hasTarget && g_windowOnly;
+    bool windowMode = wantWindow && !IsFullscreenWindow(target);
+    if (wantWindow && !windowMode) printf("[engine] game is full screen, recording its monitor\n");
     HMONITOR monitor = hasTarget ? MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST) : nullptr;
     if (!windowMode && g_monitor) monitor = g_monitor;   // the user picked a monitor for full screen
 
@@ -169,6 +185,7 @@ static void CaptureLoop()
         {
             printf("[engine] window capture failed, recording the whole monitor instead\n");
             windowMode = false;
+            wantWindow = false;   // don't keep trying to switch back
             cap = Capture();
             if (!cap.Init(true, monitor)) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
         }
@@ -209,6 +226,7 @@ static void CaptureLoop()
     LONGLONG startQpc = 0;   // real time of frame 0 (same clock as the audio)
     auto start = std::chrono::steady_clock::now();
     auto lastPrint = start;
+    auto lastModeCheck = start;
 
     while (g_running)
     {
@@ -283,6 +301,26 @@ static void CaptureLoop()
             if (!cap.Reduplicate()) Sleep(250);
         }
 
+        // The game switched between windowed and full screen: change how we record, without
+        // stopping (the replay buffer and encoder keep going; the converter scales to the video size)
+        if (wantWindow && !wcap.IsClosed() && std::chrono::steady_clock::now() - lastModeCheck >= std::chrono::milliseconds(500))
+        {
+            lastModeCheck = std::chrono::steady_clock::now();
+            bool fullscreen = IsFullscreenWindow(target);
+            if (windowMode && fullscreen)
+            {
+                wcap.Close();
+                if (cap.Reduplicate()) { windowMode = false; printf("[engine] game went full screen, recording its monitor\n"); }
+                else wcap.Init(cap.Device(), target, cap.IsHdr());   // couldn't: stay on the window
+            }
+            else if (!windowMode && !fullscreen && IsWindow(target) && !IsIconic(target))
+            {
+                cap.StopDuplication();
+                if (wcap.Init(cap.Device(), target, cap.IsHdr())) { windowMode = true; printf("[engine] game is windowed again, recording just the window\n"); }
+                else cap.Reduplicate();   // couldn't: stay on the monitor
+            }
+        }
+
         if (windowMode && wcap.IsClosed() && !windowClosedLogged)
         {
             // The app stops the engine when the game closes; until then, keep the last picture
@@ -326,7 +364,7 @@ static void CaptureLoop()
 
 // ================= Exported functions =================
 
-CLIP_API int Engine_Version() { return 12; }
+CLIP_API int Engine_Version() { return 13; }
 
 CLIP_API void Engine_ConfigureMic(int enabled, const wchar_t* deviceId, float volume)
 {

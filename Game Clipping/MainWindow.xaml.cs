@@ -111,6 +111,8 @@ namespace Game_Clipping
 
             // engine: starts now, or when a game opens (Settings › Only record while a game is running)
             Log($"Engine version: {ClipEngine.Engine_Version()}");
+            _ = ClipStorage.EnforceLimitAsync();   // in case the limit was lowered last time
+            _ = UpdateChecker.CheckAsync();        // newer version on GitHub? (once a day)
             ApplyEngineState();
             ClipperState.GameSettingsChanged += () => { ApplyEngineState(); OnTick(timer, null!); };
 
@@ -126,7 +128,13 @@ namespace Game_Clipping
 
             // Settings changed the clip length → restart the engine with the new buffer size
             ClipperState.ClipLengthChanged += RestartEngine;
-            ClipperState.EngineSettingsChanged += RestartEngine;
+            ClipperState.EngineSettingsChanged += () =>
+            {
+                // Start or stop if needed (e.g. switched to Full screen with no game open), else restart with the new settings
+                bool wasRunning = engineRunning;
+                ApplyEngineState();
+                if (wasRunning && engineRunning) RestartEngine();
+            };
 
             this.Closed += (s, e) =>
             {
@@ -298,7 +306,10 @@ namespace Game_Clipping
         // Starts or stops the replay buffer depending on the setting and whether a game is running
         private void ApplyEngineState()
         {
-            bool shouldRun = !ClipperState.Settings.OnlyWhileGaming || ClipperState.CurrentGame != null;
+            // Full screen records all the time. "Only record while a game is running" is for Game window mode,
+            // which has nothing to record without a game.
+            var st = ClipperState.Settings;
+            bool shouldRun = !st.CaptureGameWindow || !st.OnlyWhileGaming || ClipperState.CurrentGame != null;
 
             if (shouldRun && !engineRunning)
             {
@@ -391,7 +402,14 @@ namespace Game_Clipping
             var st = ClipperState.Settings;
             if (result == 0)
             {
+                if (st.PlaySaveSound) SaveSound.Play();
                 ClipperState.NotifyClipsChanged(); // the Library page refreshes itself
+
+                // Storage limit: clear out the oldest clips if the folder is now too big
+                _ = ClipStorage.EnforceLimitAsync().ContinueWith(t =>
+                {
+                    if (t.Result > 0) { Log($"Storage limit: deleted {t.Result} old clip(s)"); ClipperState.NotifyClipsChanged(); }
+                });
                 if (st.ShowOverlay)
                     ClipEngine.Engine_ShowOverlay("Clip saved", $"{ClipperState.CurrentGame ?? "Desktop"} · last {st.ClipSeconds} seconds", 2500, 1);
                 if (st.ShowNotification)

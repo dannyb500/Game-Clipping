@@ -133,6 +133,33 @@ namespace Game_Clipping
 
         public static void NotifyClipsChanged() => ClipsChanged?.Invoke();
 
+        // ---------- Favourites and names (stored by file name) ----------
+        public static bool IsFavourite(string fileName) => Settings.FavouriteClips.Contains(fileName);
+
+        public static void SetFavourite(string fileName, bool on)
+        {
+            Settings.FavouriteClips.Remove(fileName);
+            if (on) Settings.FavouriteClips.Add(fileName);
+            Settings.Save();
+        }
+
+        public static string? GetClipTitle(string fileName) =>
+            Settings.ClipTitles.TryGetValue(fileName, out var t) ? t : null;
+
+        public static void SetClipTitle(string fileName, string? title)
+        {
+            if (string.IsNullOrWhiteSpace(title)) Settings.ClipTitles.Remove(fileName);
+            else Settings.ClipTitles[fileName] = title.Trim();
+            Settings.Save();
+        }
+
+        // A clip was deleted: forget its favourite / name
+        public static void ForgetClip(string fileName)
+        {
+            bool changed = Settings.FavouriteClips.Remove(fileName) | Settings.ClipTitles.Remove(fileName);
+            if (changed) Settings.Save();
+        }
+
         // The search box in the title bar (the Library filters with it)
         public static string SearchText { get; private set; } = "";
         public static event Action? SearchChanged;

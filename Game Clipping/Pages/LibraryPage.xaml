@@ -31,12 +31,21 @@
                 <TextBlock x:Name="BufferText" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
-            <Button Grid.Column="2" Click="OpenFolder_Click" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon Glyph="&#xE838;" FontSize="14" />
-                    <TextBlock Text="Open folder" />
-                </StackPanel>
-            </Button>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <!-- Select: tick boxes on every clip (Ctrl+click and Shift+click also work without it) -->
+                <ToggleButton x:Name="SelectToggle" Click="SelectToggle_Click" ToolTipService.ToolTip="Select several clips (or Ctrl+click)">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE762;" FontSize="14" />
+                        <TextBlock Text="Select" />
+                    </StackPanel>
+                </ToggleButton>
+                <Button Click="OpenFolder_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE838;" FontSize="14" />
+                        <TextBlock Text="Open folder" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
         </Grid>
 
         <!-- Game chips: one tap to show one game -->
@@ -76,6 +85,12 @@
                     <ToggleButton x:Name="TypeAll" Content="All" IsChecked="True" Click="Type_Click" Padding="12,4" BorderThickness="0" Background="Transparent" />
                     <ToggleButton x:Name="TypeOriginals" Content="Originals" Click="Type_Click" Padding="12,4" BorderThickness="0" Background="Transparent" />
                     <ToggleButton x:Name="TypeEdited" Content="Edited" Click="Type_Click" Padding="12,4" BorderThickness="0" Background="Transparent" />
+                    <ToggleButton x:Name="TypeFavourites" Click="Type_Click" Padding="12,4" BorderThickness="0" Background="Transparent">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE735;" FontSize="12" />
+                            <TextBlock Text="Favourites" />
+                        </StackPanel>
+                    </ToggleButton>
                 </StackPanel>
             </Border>
 
@@ -103,7 +118,7 @@
             </Grid.ColumnDefinitions>
 
             <GridView x:Name="ClipGrid"
-                      SelectionMode="Single" SelectionChanged="ClipGrid_SelectionChanged">
+                      SelectionMode="Extended" SelectionChanged="ClipGrid_SelectionChanged" KeyDown="ClipGrid_KeyDown">
 
                 <!-- Section heading: game name, count and size, then a line across -->
                 <GridView.GroupStyle>
@@ -170,6 +185,12 @@
                                         <TextBlock Text="{x:Bind DurationText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
                                     </Border>
 
+                                    <!-- Star, bottom right, when it's a favourite -->
+                                    <Border Visibility="{x:Bind FavouriteVisibility, Mode=OneWay}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6"
+                                            Width="24" Height="24" CornerRadius="12" Background="#99000000">
+                                        <FontIcon Glyph="&#xE735;" FontSize="12" Foreground="#FFD54F" />
+                                    </Border>
+
                                     <!-- "Edited", top right -->
                                     <Border Visibility="{x:Bind EditedVisibility}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
                                             Padding="7,1,7,2" CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}">
@@ -182,20 +203,28 @@
                                         <Grid.OpacityTransition>
                                             <ScalarTransition Duration="0:0:0.15" />
                                         </Grid.OpacityTransition>
-                                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <Button Tag="{x:Bind FilePath}" Click="Play_Click" Width="40" Height="40" CornerRadius="20" Padding="0"
+                                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Button Tag="{x:Bind FilePath}" Click="Play_Click" Width="36" Height="36" CornerRadius="18" Padding="0"
                                                     Background="#EBFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Play">
                                                 <FontIcon Glyph="&#xF5B0;" FontSize="14" Foreground="#1A1A1A" />
                                             </Button>
-                                            <Button Tag="{x:Bind FilePath}" Click="TrimClip_Click" Width="40" Height="40" CornerRadius="20" Padding="0"
+                                            <Button Tag="{x:Bind FilePath}" Click="TrimClip_Click" Width="36" Height="36" CornerRadius="18" Padding="0"
                                                     Background="#99000000" BorderThickness="0" ToolTipService.ToolTip="Trim">
                                                 <FontIcon Glyph="&#xE8C6;" FontSize="14" Foreground="White" />
+                                            </Button>
+                                            <Button Tag="{x:Bind FilePath}" Click="ShareClip_Click" Width="36" Height="36" CornerRadius="18" Padding="0"
+                                                    Background="#99000000" BorderThickness="0" ToolTipService.ToolTip="Share">
+                                                <FontIcon Glyph="&#xE72D;" FontSize="14" Foreground="White" />
+                                            </Button>
+                                            <Button Tag="{x:Bind FilePath}" Click="StarClip_Click" Width="36" Height="36" CornerRadius="18" Padding="0"
+                                                    Background="#99000000" BorderThickness="0" ToolTipService.ToolTip="Favourite">
+                                                <FontIcon Glyph="{x:Bind FavouriteGlyph, Mode=OneWay}" FontSize="14" Foreground="#FFD54F" />
                                             </Button>
                                         </StackPanel>
                                     </Grid>
                                 </Grid>
                                 <StackPanel Padding="4,0,4,2">
-                                    <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind Title, Mode=OneWay}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Text="{x:Bind DateText}" FontSize="12"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
@@ -209,6 +238,32 @@
             <TextBlock x:Name="EmptyText" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"
                        TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        TextWrapping="Wrap" MaxWidth="320" />
+
+            <!-- Several clips selected: totals + actions (replaces the details pane) -->
+            <Border x:Name="MultiPane" Grid.Column="1" Padding="16" CornerRadius="8" Visibility="Collapsed"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel Spacing="14">
+                    <FontIcon Glyph="&#xE762;" FontSize="32" HorizontalAlignment="Left"
+                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    <StackPanel>
+                        <TextBlock x:Name="MultiCount" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock x:Name="MultiSize" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <Button HorizontalAlignment="Stretch" Click="DeleteSelected_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                            <TextBlock Text="Delete selected" />
+                        </StackPanel>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <HyperlinkButton Content="Select all shown" Padding="0" Click="SelectAll_Click" />
+                        <HyperlinkButton Content="Clear" Padding="0" Click="ClearSelection_Click" />
+                    </StackPanel>
+                    <TextBlock Text="Tip: press Delete to remove the selected clips" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Border>
 
             <!-- Details pane -->
             <Border x:Name="DetailsPane" Grid.Column="1" Padding="16" CornerRadius="8" VerticalAlignment="Stretch"
@@ -253,6 +308,12 @@
 
                     <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="8">
                         <Button Content="Show in folder" Click="ShowInFolder_Click" />
+                        <Button Click="Favourite_Click" ToolTipService.ToolTip="Favourite (kept by the storage limit)">
+                            <FontIcon Glyph="{x:Bind Selected.FavouriteGlyph, Mode=OneWay}" FontSize="16" Foreground="#FFD54F" />
+                        </Button>
+                        <Button Click="Rename_Click" ToolTipService.ToolTip="Rename">
+                            <FontIcon Glyph="&#xE8AC;" FontSize="16" />
+                        </Button>
                         <Button Click="Delete_Click" ToolTipService.ToolTip="Delete clip">
                             <SymbolIcon Symbol="Delete" />
                         </Button>

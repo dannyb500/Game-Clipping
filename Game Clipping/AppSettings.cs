@@ -21,6 +21,13 @@ namespace Game_Clipping
         public double MicVolume { get; set; } = 1.0;                // 0 – 2 (100% = 1)
         public bool ShowOverlay { get; set; } = true;               // popup over the game
         public bool ShowNotification { get; set; } = true;          // Windows notification
+        public bool PlaySaveSound { get; set; } = true;             // short sound when a clip is saved
+        public string SaveSoundStyle { get; set; } = "Chime";       // Chime, Pop, Shutter, Rise
+        public int SaveSoundVolume { get; set; } = 70;              // 0 – 100
+        public DateTime LastUpdateCheck { get; set; }               // GitHub update check, once a day
+        public int StorageLimitGB { get; set; } = 0;                // 0 = no limit; else oldest clips are deleted past this
+        public List<string> FavouriteClips { get; set; } = new();   // file names (kept by the storage limit)
+        public Dictionary<string, string> ClipTitles { get; set; } = new();   // file name → name you gave it
         public uint HotkeyModifiers { get; set; } = 0x0001;         // Alt (Ctrl = 2, Shift = 4, Win = 8)
         public uint HotkeyKey { get; set; } = 0x78;                 // F9
         public bool OnlyWhileGaming { get; set; } = true;           // buffer only while a game runs

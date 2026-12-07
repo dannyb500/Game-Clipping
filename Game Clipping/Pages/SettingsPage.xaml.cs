@@ -39,6 +39,15 @@ namespace Game_Clipping.Pages
             MicVolumeText.Text = $"{MicVolumeSlider.Value:0}%";
             OverlaySwitch.IsOn = ClipperState.Settings.ShowOverlay;
             NotificationSwitch.IsOn = ClipperState.Settings.ShowNotification;
+            SoundSwitch.IsOn = ClipperState.Settings.PlaySaveSound;
+            foreach (var style in SaveSound.Styles) SoundStyleBox.Items.Add(style);
+            SoundStyleBox.SelectedItem = ClipperState.Settings.SaveSoundStyle;
+            if (SoundStyleBox.SelectedIndex < 0) SoundStyleBox.SelectedIndex = 0;
+            SoundVolumeSlider.Value = ClipperState.Settings.SaveSoundVolume;
+            SoundVolumeText.Text = $"{ClipperState.Settings.SaveSoundVolume}%";
+            SelectByTag(StorageBox, ClipperState.Settings.StorageLimitGB.ToString());
+            if (StorageBox.SelectedIndex < 0) StorageBox.SelectedIndex = 0;
+            _ = UpdateStorageTextAsync();
             UpdateMicRows();
             SelectByTag(CaptureBox, ClipperState.Settings.CaptureGameWindow ? "window" : "screen");
             LoadMonitors();
@@ -99,8 +108,17 @@ namespace Game_Clipping.Pages
             UpdateMonitorRow();
         }
 
-        private void UpdateMonitorRow() =>
-            MonitorRow.Visibility = ClipperState.Settings.CaptureGameWindow ? Visibility.Collapsed : Visibility.Visible;
+        private void UpdateMonitorRow()
+        {
+            bool window = ClipperState.Settings.CaptureGameWindow;
+            MonitorRow.Visibility = window ? Visibility.Collapsed : Visibility.Visible;
+
+            // Full screen always records, game or not; the switch only matters for Game window
+            OnlyGamingSwitch.IsEnabled = window;
+            OnlyGamingHint.Text = window
+                ? "Saves memory and GPU time when you're not playing"
+                : "Full screen records all the time, even with no game open. This only applies to Game window";
+        }
 
         private void MonitorBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -199,7 +217,48 @@ namespace Game_Clipping.Pages
             if (loading) return;
             ClipperState.Settings.ShowOverlay = OverlaySwitch.IsOn;
             ClipperState.Settings.ShowNotification = NotificationSwitch.IsOn;
+            ClipperState.Settings.PlaySaveSound = SoundSwitch.IsOn;
             ClipperState.Settings.Save();
+        }
+
+        private void TestSound_Click(object sender, RoutedEventArgs e) => SaveSound.Play();
+
+        private void SoundStyle_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (loading || SoundStyleBox.SelectedItem is not string style) return;
+            ClipperState.Settings.SaveSoundStyle = style;
+            ClipperState.Settings.Save();
+            SaveSound.Play();   // hear it straight away
+        }
+
+        private void SoundVolume_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (SoundVolumeText == null) return;   // (fires once while the page is still building)
+            SoundVolumeText.Text = $"{SoundVolumeSlider.Value:0}%";
+            if (loading) return;
+            ClipperState.Settings.SaveSoundVolume = (int)SoundVolumeSlider.Value;
+            ClipperState.Settings.Save();
+        }
+
+        // ---------- Storage limit ----------
+        private async void StorageBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (loading || StorageBox.SelectedItem is not ComboBoxItem item) return;
+            ClipperState.Settings.StorageLimitGB = int.Parse((string)item.Tag);
+            ClipperState.Settings.Save();
+
+            int deleted = await ClipStorage.EnforceLimitAsync();   // apply straight away
+            if (deleted > 0) ClipperState.NotifyClipsChanged();
+            await UpdateStorageTextAsync();
+        }
+
+        private async System.Threading.Tasks.Task UpdateStorageTextAsync()
+        {
+            long bytes = await System.Threading.Tasks.Task.Run(ClipStorage.FolderBytes);
+            string used = bytes >= 1L << 30 ? $"{bytes / 1073741824.0:0.0} GB" : $"{bytes / 1048576.0:0} MB";
+            StorageText.Text = ClipperState.Settings.StorageLimitGB > 0
+                ? $"Using {used}. The oldest clips are deleted past the limit (favourites and edited clips are kept)"
+                : $"Using {used}. Pick a limit to delete the oldest clips automatically (favourites and edited clips are kept)";
         }
 
         // ---------- Save clip shortcut ----------

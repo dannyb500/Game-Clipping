@@ -18,7 +18,33 @@ namespace Game_Clipping.Models
         public string FilePath { get; }
         public string Name { get; }      // file name without .mp4
         public string Game { get; }      // from "<Game>_<yyyyMMdd>_<HHmmss>..." file names
-        public string Title { get; }     // what the Library shows as the clip's name
+        public string FileName => Path.GetFileName(FilePath);
+
+        // What the Library shows as the clip's name: the name you gave it, else the game
+        private string _title = "";
+        public string Title { get => _title; private set { _title = value; OnChanged(); } }
+        public bool HasCustomTitle => ClipperState.GetClipTitle(FileName) != null;
+        public void Rename(string? title)
+        {
+            ClipperState.SetClipTitle(FileName, title);
+            Title = ClipperState.GetClipTitle(FileName) ?? Game;
+        }
+
+        // Starred: shown with a star, never removed by the storage limit
+        private bool _isFavourite;
+        public bool IsFavourite
+        {
+            get => _isFavourite;
+            set
+            {
+                if (_isFavourite == value) return;
+                _isFavourite = value;
+                ClipperState.SetFavourite(FileName, value);
+                OnChanged(); OnChanged(nameof(FavouriteVisibility)); OnChanged(nameof(FavouriteGlyph));
+            }
+        }
+        public Visibility FavouriteVisibility => IsFavourite ? Visibility.Visible : Visibility.Collapsed;
+        public string FavouriteGlyph => IsFavourite ? "\uE735" : "\uE734";   // filled / outline star
         public bool IsEdited { get; }   // saved from the Editor ("..._trim" etc.)
         public DateTime Created { get; }
         public long SizeBytes { get; }
@@ -63,13 +89,14 @@ namespace Game_Clipping.Models
             {
                 Game = m.Groups[1].Value == "clip" ? "Desktop" : m.Groups[1].Value;
                 IsEdited = m.Groups[3].Value.Length > 0;
-                Title = Game;
+                _title = ClipperState.GetClipTitle(Path.GetFileName(path)) ?? Game;
             }
             else
             {
                 Game = "Other";
-                Title = Name;
+                _title = ClipperState.GetClipTitle(Path.GetFileName(path)) ?? Name;
             }
+            _isFavourite = ClipperState.IsFavourite(Path.GetFileName(path));
             var info = new FileInfo(path);
             Created = info.CreationTime;
             SizeBytes = info.Length;

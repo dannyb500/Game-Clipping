@@ -16,6 +16,8 @@ public:
     // Restarts monitor recording on the SAME GPU device, after "access lost"
     // (resolution change, full-screen switch, UAC prompt...). Existing textures stay valid.
     bool Reduplicate();
+    // Stops monitor recording but keeps the GPU device (switching to window capture)
+    void StopDuplication() { ReleaseFrame(); m_dup.Reset(); }
     HRESULT AcquireFrame(ComPtr<ID3D11Texture2D>& frame, LONGLONG& qpcTime, UINT timeoutMs);
     void ReleaseFrame();
 

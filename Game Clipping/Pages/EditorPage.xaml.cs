@@ -149,7 +149,10 @@ namespace Game_Clipping.Pages
             EndBox.Value = Math.Round(end, 2);
             updating = false;
 
-            LengthText.Text = $"New length: {end - start:0.0} seconds";
+            double speed = Speed;
+            LengthText.Text = speed < 1
+                ? $"New length: {(end - start) / speed:0.0} seconds (slowed from {end - start:0.0})"
+                : $"New length: {end - start:0.0} seconds";
         }
 
         private void TrimTrack_SizeChanged(object sender, SizeChangedEventArgs e) => Refresh();
@@ -200,6 +203,47 @@ namespace Game_Clipping.Pages
 
         private static string Format(double s) => TimeSpan.FromSeconds(s).ToString(s >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
 
+        // ---------- Shape, speed, GIF ----------
+        private bool Vertical => ShapeBox.SelectedIndex == 1;
+        private double Speed => SpeedBox.SelectedItem is ComboBoxItem { Tag: string t } ? double.Parse(t, System.Globalization.CultureInfo.InvariantCulture) : 1;
+        private double CropPosition => CropSlider.Value / 100;
+
+        private void Options_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (CropPanel == null || OptionsNote == null) return;   // still building the page
+            CropPanel.Visibility = Vertical ? Visibility.Visible : Visibility.Collapsed;
+            OptionsNote.Visibility = Speed < 1 ? Visibility.Visible : Visibility.Collapsed;
+            OptionsNote.Text = "Slow motion has no sound. Works best on 60 fps clips.";
+            if (LengthText != null && duration > 0) Refresh();
+        }
+
+        private async void Gif_Click(object sender, RoutedEventArgs e)
+        {
+            if (clipPath == null) return;
+            if (end - start > Sharing.GifExporter.MaxSeconds)
+            {
+                SaveStatus.Text = $"GIFs are limited to {Sharing.GifExporter.MaxSeconds} seconds. Trim to that or less first.";
+                return;
+            }
+            GifButton.IsEnabled = SaveButton.IsEnabled = false;
+            SaveProgress.Value = 0;
+            SaveProgress.Visibility = Visibility.Visible;
+            SaveStatus.Text = "Making the GIF…";
+            try
+            {
+                string gif = await Sharing.GifExporter.ExportAsync(clipPath, start, end - start, 480, 15,
+                    new Progress<double>(p => SaveProgress.Value = p), System.Threading.CancellationToken.None);
+                await Sharing.ClipCompressor.CopyFileToClipboardAsync(gif);
+                SaveStatus.Text = $"GIF ready ({new FileInfo(gif).Length / 1048576.0:0.0} MB) and copied: press Ctrl+V to paste it";
+            }
+            catch (Exception ex) { SaveStatus.Text = $"GIF failed: {ex.Message}"; }
+            finally
+            {
+                GifButton.IsEnabled = SaveButton.IsEnabled = true;
+                SaveProgress.Visibility = Visibility.Collapsed;
+            }
+        }
+
         // ---------- Buttons ----------
         private void Back_Click(object sender, RoutedEventArgs e) => Frame.Navigate(typeof(LibraryPage));
 
@@ -220,6 +264,23 @@ namespace Game_Clipping.Pages
                 var src = await StorageFile.GetFileFromPathAsync(clipPath);
                 var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(clipPath)!);
                 var dst = await folder.CreateFileAsync(name + ".mp4", CreationCollisionOption.GenerateUniqueName);
+                var progressReport = new Progress<double>(p => SaveProgress.Value = p);
+
+                // Slow motion and/or vertical use their own exporters
+                if (Speed < 1)
+                {
+                    await Editing.EditorTools.SaveSlowMotionAsync(src, dst, start, end, Speed, Vertical, CropPosition, progressReport);
+                    SaveStatus.Text = $"Saved as {dst.Name}";
+                    ClipperState.NotifyClipsChanged();
+                    return;
+                }
+                if (Vertical)
+                {
+                    await Editing.EditorTools.SaveVerticalAsync(src, dst, start, end, duration, CropPosition, progressReport);
+                    SaveStatus.Text = $"Saved as {dst.Name}";
+                    ClipperState.NotifyClipsChanged();
+                    return;
+                }
 
                 // Windows' built-in transcoder: same format as the original, with the ends cut off.
                 // It re-encodes (on the GPU), so cuts are frame-accurate.

@@ -128,7 +128,8 @@ namespace Game_Clipping.Pages
         private string DateTag => (DateBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "any";
         private string LengthTag => (LengthBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "any";
         private string SortTag => (SortBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "newest";
-        private string TypeTag => TypeOriginals.IsChecked == true ? "originals" : TypeEdited.IsChecked == true ? "edited" : "all";
+        private string TypeTag => TypeOriginals.IsChecked == true ? "originals" : TypeEdited.IsChecked == true ? "edited"
+                                : TypeFavourites.IsChecked == true ? "favourites" : "all";
 
         private void Filter_Changed(object sender, SelectionChangedEventArgs e)
         {
@@ -141,6 +142,7 @@ namespace Game_Clipping.Pages
             TypeAll.IsChecked = sender == TypeAll;
             TypeOriginals.IsChecked = sender == TypeOriginals;
             TypeEdited.IsChecked = sender == TypeEdited;
+            TypeFavourites.IsChecked = sender == TypeFavourites;
             ApplyFilters();
         }
 
@@ -166,9 +168,11 @@ namespace Game_Clipping.Pages
 
             if (TypeTag == "originals" && c.IsEdited) return false;
             if (TypeTag == "edited" && !c.IsEdited) return false;
+            if (TypeTag == "favourites" && !c.IsFavourite) return false;
 
             string q = ClipperState.SearchText.Trim();
             if (q.Length > 0 && !c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                             && !c.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
                              && !c.Game.Contains(q, StringComparison.OrdinalIgnoreCase))
                 return false;
 
@@ -229,15 +233,65 @@ namespace Game_Clipping.Pages
                 child.IsChecked = (string)child.Tag == AllGames;
             DateBox.SelectedIndex = 0;
             LengthBox.SelectedIndex = 0;
-            TypeAll.IsChecked = true; TypeOriginals.IsChecked = false; TypeEdited.IsChecked = false;
+            TypeAll.IsChecked = true; TypeOriginals.IsChecked = false; TypeEdited.IsChecked = false; TypeFavourites.IsChecked = false;
             ClipperState.SetSearch("");   // (the title bar box follows)
             ready = true;
             ApplyFilters();
         }
 
         // ---------- Selection + details ----------
-        private void ClipGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-            SetSelected(ClipGrid.SelectedItem as ClipItem);
+        private void ClipGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            var picked = SelectedClips();
+            SetSelected(picked.Count == 1 ? picked[0] : null);
+
+            // Two or more: show totals and "Delete selected" where the details were
+            bool multi = picked.Count > 1;
+            MultiPane.Visibility = multi ? Visibility.Visible : Visibility.Collapsed;
+            if (multi)
+            {
+                long bytes = picked.Sum(c => c.SizeBytes);
+                MultiCount.Text = $"{picked.Count} clips selected";
+                MultiSize.Text = bytes >= 1L << 30 ? $"{bytes / 1073741824.0:0.0} GB in total" : $"{bytes / 1048576.0:0} MB in total";
+            }
+        }
+
+        private List<ClipItem> SelectedClips() => ClipGrid.SelectedItems.OfType<ClipItem>().ToList();
+
+        // ---------- Selecting several ----------
+        private void SelectToggle_Click(object sender, RoutedEventArgs e)
+        {
+            // On: a tick box on every clip, clicks add to the selection. Off: back to normal (Ctrl+click still works)
+            var keep = SelectedClips().FirstOrDefault();
+            ClipGrid.SelectionMode = SelectToggle.IsChecked == true ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
+            if (SelectToggle.IsChecked != true && keep != null) ClipGrid.SelectedItem = keep;
+        }
+
+        private void SelectAll_Click(object sender, RoutedEventArgs e) => ClipGrid.SelectAll();
+
+        private void ClearSelection_Click(object sender, RoutedEventArgs e)
+        {
+            var first = SelectedClips().FirstOrDefault();
+            ClipGrid.SelectedItems.Clear();
+            if (first != null) ClipGrid.SelectedItem = first;   // keep one so the details pane comes back
+        }
+
+        private async void ClipGrid_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+        {
+            if (e.Key == Windows.System.VirtualKey.Delete)
+            {
+                e.Handled = true;
+                await DeleteClipsAsync(SelectedClips());
+            }
+            else if (e.Key == Windows.System.VirtualKey.A && Microsoft.UI.Input.InputKeyboardSource
+                     .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+            {
+                e.Handled = true;
+                ClipGrid.SelectAll();   // Ctrl+A
+            }
+        }
+
+        private async void DeleteSelected_Click(object sender, RoutedEventArgs e) => await DeleteClipsAsync(SelectedClips());
 
         private void SetSelected(ClipItem? clip)
         {
@@ -269,6 +323,57 @@ namespace Game_Clipping.Pages
             // Opens in the default video player
             if (((Button)sender).Tag is string path && File.Exists(path))
                 Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+
+        private ClipItem? ClipFromButton(object sender) =>
+            ((Button)sender).Tag is string path ? allClips.FirstOrDefault(c => c.FilePath == path) : null;
+
+        private async void ShareClip_Click(object sender, RoutedEventArgs e)
+        {
+            if (ClipFromButton(sender) is ClipItem clip) await Sharing.ShareDialog.ShowAsync(XamlRoot, clip);
+        }
+
+        private void StarClip_Click(object sender, RoutedEventArgs e)
+        {
+            if (ClipFromButton(sender) is ClipItem clip) clip.IsFavourite = !clip.IsFavourite;
+        }
+
+        private void Favourite_Click(object sender, RoutedEventArgs e)
+        {
+            if (Selected != null) Selected.IsFavourite = !Selected.IsFavourite;
+        }
+
+        private async void Rename_Click(object sender, RoutedEventArgs e)
+        {
+            if (Selected == null) return;
+            var clip = Selected;
+            var box = new TextBox
+            {
+                Text = clip.HasCustomTitle ? clip.Title : "",
+                PlaceholderText = clip.Game,
+                MaxLength = 80
+            };
+            box.Loaded += (s, a) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "Rename clip",
+                Content = new StackPanel
+                {
+                    Spacing = 8,
+                    Children =
+                    {
+                        box,
+                        new TextBlock { Text = "Leave empty to go back to the game's name.", FontSize = 12, Opacity = 0.7 }
+                    }
+                },
+                PrimaryButtonText = "Save",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            clip.Rename(box.Text);
+            Bindings.Update();
         }
 
         private void TrimClip_Click(object sender, RoutedEventArgs e)
@@ -322,24 +427,53 @@ namespace Game_Clipping.Pages
 
         private async void Delete_Click(object sender, RoutedEventArgs e)
         {
-            if (Selected == null) return;
+            if (Selected != null) await DeleteClipsAsync(new List<ClipItem> { Selected });
+        }
 
+        // Asks once, then moves every clip to the Recycle Bin
+        private async Task DeleteClipsAsync(List<ClipItem> clips)
+        {
+            if (clips.Count == 0) return;
+
+            long bytes = clips.Sum(c => c.SizeBytes);
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
-                Title = "Delete this clip?",
-                Content = $"{Selected.Title} ({Selected.Name}.mp4) will be moved to the Recycle Bin.",
+                Title = clips.Count == 1 ? "Delete this clip?" : $"Delete {clips.Count} clips?",
+                Content = clips.Count == 1
+                    ? $"{clips[0].Title} ({clips[0].Name}.mp4) will be moved to the Recycle Bin."
+                    : $"{clips.Count} clips ({bytes / 1048576.0:0} MB) will be moved to the Recycle Bin.",
                 PrimaryButtonText = "Delete",
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Close
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
-            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(Selected.FilePath,
-                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            int failed = 0;
+            foreach (var clip in clips)
+            {
+                try
+                {
+                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(clip.FilePath,
+                        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                        Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                    ClipperState.ForgetClip(clip.FileName);
+                }
+                catch { failed++; }   // open in a player, already gone, ...
+            }
 
             await LoadClipsAsync();
+
+            if (failed > 0)
+            {
+                await new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = "Some clips weren't deleted",
+                    Content = $"{failed} {(failed == 1 ? "clip is" : "clips are")} probably open in another app. Close it and try again.",
+                    CloseButtonText = "OK"
+                }.ShowAsync();
+            }
         }
     }
 }

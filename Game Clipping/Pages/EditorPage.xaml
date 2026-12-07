@@ -90,6 +90,35 @@
                                    SpinButtonPlacementMode="Compact" ValueChanged="EndBox_ValueChanged" />
                     </Grid>
                     <TextBlock x:Name="LengthText" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                    <!-- Shape: normal, or tall 9:16 for TikTok / Shorts / Reels -->
+                    <ComboBox x:Name="ShapeBox" Header="Shape" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="Options_Changed">
+                        <ComboBoxItem Content="Original" />
+                        <ComboBoxItem Content="Vertical 9:16 (TikTok, Shorts)" />
+                    </ComboBox>
+                    <StackPanel x:Name="CropPanel" Visibility="Collapsed">
+                        <Slider x:Name="CropSlider" Header="Which part to keep" Minimum="0" Maximum="100" Value="50" StepFrequency="1" />
+                        <Grid>
+                            <TextBlock Text="Left" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="Middle" FontSize="12" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            <TextBlock Text="Right" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                        </Grid>
+                    </StackPanel>
+
+                    <ComboBox x:Name="SpeedBox" Header="Speed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="Options_Changed">
+                        <ComboBoxItem Content="Normal" Tag="1" />
+                        <ComboBoxItem Content="Slow motion 50%" Tag="0.5" />
+                        <ComboBoxItem Content="Slow motion 25%" Tag="0.25" />
+                    </ComboBox>
+                    <TextBlock x:Name="OptionsNote" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                    <Button x:Name="GifButton" HorizontalAlignment="Stretch" Click="Gif_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE8B9;" FontSize="14" />
+                            <TextBlock Text="Export GIF (copies it)" />
+                        </StackPanel>
+                    </Button>
                     <ProgressBar x:Name="SaveProgress" Visibility="Collapsed" Maximum="100" />
                     <TextBlock x:Name="SaveStatus" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
