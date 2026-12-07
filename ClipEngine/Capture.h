@@ -9,7 +9,7 @@ using Microsoft::WRL::ComPtr;
 class Capture
 {
 public:
-    bool Init();                                    // set up GPU + duplication
+    bool Init(bool duplicate = true);               // false = only set up the GPU (window capture mode)                                    // set up GPU + duplication
     HRESULT AcquireFrame(ComPtr<ID3D11Texture2D>& frame, LONGLONG& qpcTime, UINT timeoutMs);
     void ReleaseFrame();
 

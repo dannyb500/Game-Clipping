@@ -1,11 +1,12 @@
 #include "Converter.h"
+#include <algorithm>
 #include <cstdio>
 
-bool Converter::Init(ID3D11Device* device, int width, int height)
+bool Converter::Init(ID3D11Device* device, int outWidth, int outHeight)
 {
     m_device = device;
-    m_width = width;
-    m_height = height;
+    m_outW = outWidth;
+    m_outH = outHeight;
 
     ComPtr<ID3D11DeviceContext> ctx;
     device->GetImmediateContext(&ctx);
@@ -15,18 +16,30 @@ bool Converter::Init(ID3D11Device* device, int width, int height)
         return false;
     }
 
-    // Describe the job: same size in and out, 60 fps progressive video
+    HRESULT hr = SetupProcessor(m_outW, m_outH);   // most frames are already the right size
+    if (FAILED(hr)) { printf("[convert] CreateVideoProcessor failed 0x%08X\n", hr); return false; }
+
+    printf("[convert] ready, %ux%u\n", m_outW, m_outH);
+    return true;
+}
+
+// (Re)creates the video processor for frames of inWidth x inHeight
+HRESULT Converter::SetupProcessor(UINT inWidth, UINT inHeight)
+{
+    m_processor.Reset();
+    m_enum.Reset();
+
     D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc = {};
     desc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
-    desc.InputWidth = width;   desc.InputHeight = height;
-    desc.OutputWidth = width;   desc.OutputHeight = height;
-    desc.InputFrameRate = { 60, 1 };
+    desc.InputWidth  = inWidth;  desc.InputHeight  = inHeight;
+    desc.OutputWidth = m_outW;   desc.OutputHeight = m_outH;
+    desc.InputFrameRate  = { 60, 1 };
     desc.OutputFrameRate = { 60, 1 };
     desc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
 
     HRESULT hr = m_videoDevice->CreateVideoProcessorEnumerator(&desc, &m_enum);
     if (SUCCEEDED(hr)) hr = m_videoDevice->CreateVideoProcessor(m_enum.Get(), 0, &m_processor);
-    if (FAILED(hr)) { printf("[convert] CreateVideoProcessor failed 0x%08X\n", hr); return false; }
+    if (FAILED(hr)) return hr;
 
     // Colour spaces: full-range RGB in -> BT.709 limited-range YUV out (standard for video)
     D3D11_VIDEO_PROCESSOR_COLOR_SPACE inCs = {};
@@ -41,15 +54,32 @@ bool Converter::Init(ID3D11Device* device, int width, int height)
     // Don't let the driver "enhance" the image
     m_videoContext->VideoProcessorSetStreamAutoProcessingMode(m_processor.Get(), 0, FALSE);
 
-    printf("[convert] ready\n");
-    return true;
+    // Fit the whole input inside the output, keeping its shape (black bars if needed)
+    RECT src = { 0, 0, (LONG)inWidth, (LONG)inHeight };
+    double scale = (std::min)((double)m_outW / inWidth, (double)m_outH / inHeight);
+    LONG w = (LONG)(inWidth * scale), h = (LONG)(inHeight * scale);
+    LONG x = ((LONG)m_outW - w) / 2, y = ((LONG)m_outH - h) / 2;
+    RECT dst = { x, y, x + w, y + h };
+    m_videoContext->VideoProcessorSetStreamSourceRect(m_processor.Get(), 0, TRUE, &src);
+    m_videoContext->VideoProcessorSetStreamDestRect(m_processor.Get(), 0, TRUE, &dst);
+
+    D3D11_VIDEO_COLOR black = {};
+    black.YCbCr.Y = 16.0f / 255.0f;   // video black
+    black.YCbCr.Cb = 0.5f;
+    black.YCbCr.Cr = 0.5f;
+    black.YCbCr.A = 1.0f;
+    m_videoContext->VideoProcessorSetOutputBackgroundColor(m_processor.Get(), TRUE, &black);
+
+    m_inW = inWidth;
+    m_inH = inHeight;
+    return S_OK;
 }
 
 HRESULT Converter::CreateNV12Texture(ComPtr<ID3D11Texture2D>& out)
 {
     D3D11_TEXTURE2D_DESC td = {};
-    td.Width = m_width;
-    td.Height = m_height;
+    td.Width = m_outW;
+    td.Height = m_outH;
     td.MipLevels = 1;
     td.ArraySize = 1;
     td.Format = DXGI_FORMAT_NV12;
@@ -61,6 +91,15 @@ HRESULT Converter::CreateNV12Texture(ComPtr<ID3D11Texture2D>& out)
 
 HRESULT Converter::Convert(ID3D11Texture2D* bgraIn, ID3D11Texture2D* nv12Out)
 {
+    // Input changed size (game window resized)? Set the processor up for the new size
+    D3D11_TEXTURE2D_DESC inDesc;
+    bgraIn->GetDesc(&inDesc);
+    if (inDesc.Width != m_inW || inDesc.Height != m_inH)
+    {
+        HRESULT shr = SetupProcessor(inDesc.Width, inDesc.Height);
+        if (FAILED(shr)) return shr;
+    }
+
     // "Views" tell the video processor how to read/write each texture
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd = {};
     ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;

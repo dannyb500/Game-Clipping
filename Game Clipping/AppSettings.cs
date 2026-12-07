@@ -10,6 +10,7 @@ namespace Game_Clipping
     public sealed class AppSettings
     {
         public int ClipSeconds { get; set; } = 30;
+        public bool CaptureGameWindow { get; set; } = true;        // true = only the game's window, false = whole screen
         public int Fps { get; set; } = 60;
         public int BitrateKbps { get; set; } = 20000;               // video quality
         public bool RecordAudio { get; set; } = true;

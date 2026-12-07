@@ -13,6 +13,7 @@ namespace Game_Clipping
         public static string? CurrentClip { get; private set; }   // the clip the Editor works on
         public static IntPtr WindowHandle { get; set; }           // for file/folder pickers
         public static string? CurrentGame { get; private set; }   // null when no game is running
+        public static int? CurrentGameProcessId { get; private set; }
 
         public static event Action? StatusChanged;
         public static event Action? ClipsChanged;
@@ -57,6 +58,13 @@ namespace Game_Clipping
             EngineSettingsChanged?.Invoke();
         }
 
+        public static void SetCaptureGameWindow(bool gameWindowOnly)
+        {
+            Settings.CaptureGameWindow = gameWindowOnly;
+            Settings.Save();
+            EngineSettingsChanged?.Invoke();
+        }
+
         public static void SetRecordAudio(bool on)
         {
             Settings.RecordAudio = on;
@@ -65,9 +73,10 @@ namespace Game_Clipping
         }
         public static event Action? GameSettingsChanged;
 
-        public static void SetCurrentGame(string? game)
+        public static void SetCurrentGame(string? game, int? processId)
         {
             CurrentGame = game;
+            CurrentGameProcessId = processId;
             GameChanged?.Invoke();
         }
 

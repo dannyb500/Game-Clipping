@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.InteropServices;
 
 namespace Game_Clipping
@@ -8,6 +9,7 @@ namespace Game_Clipping
 
         [DllImport(Dll)] public static extern int Engine_Version();
         [DllImport(Dll)] public static extern void Engine_Configure(int fps, int bitrateKbps, int recordAudio);
+        [DllImport(Dll)] public static extern void Engine_SetCaptureWindow(IntPtr hwnd); // IntPtr.Zero = whole monitor
         [DllImport(Dll)] public static extern int Engine_Start(int clipSeconds);
         [DllImport(Dll)] public static extern void Engine_Stop();
         [DllImport(Dll, CharSet = CharSet.Unicode)]

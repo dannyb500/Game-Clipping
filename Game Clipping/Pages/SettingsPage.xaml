@@ -42,6 +42,20 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE7F4;" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="What to record" />
+                    <TextBlock Text="Game window leaves out overlays, popups and other windows" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <ComboBox x:Name="CaptureBox" Grid.Column="2" Width="180" VerticalAlignment="Center" SelectionChanged="CaptureBox_SelectionChanged">
+                    <ComboBoxItem Content="Game window" Tag="window" />
+                    <ComboBoxItem Content="Full screen" Tag="screen" />
+                </ComboBox>
+            </Grid>
+            <Grid Style="{StaticResource SettingRow}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <FontIcon Glyph="&#xE714;" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock Text="Quality" />

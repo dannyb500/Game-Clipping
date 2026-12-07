@@ -32,6 +32,7 @@ namespace Game_Clipping.Pages
             OnlyGamingSwitch.IsOn = ClipperState.Settings.OnlyWhileGaming;
             StartupSwitch.IsOn = StartupHelper.IsEnabled;
             AudioSwitch.IsOn = ClipperState.Settings.RecordAudio;
+            SelectByTag(CaptureBox, ClipperState.Settings.CaptureGameWindow ? "window" : "screen");
             SelectByTag(QualityBox, ClipperState.Settings.BitrateKbps.ToString());
             SelectByTag(FpsBox, ClipperState.Settings.Fps.ToString());
             HotkeyText.Text = ClipperState.HotkeyText;
@@ -64,6 +65,12 @@ namespace Game_Clipping.Pages
         {
             if (loading || QualityBox.SelectedItem is not ComboBoxItem q || FpsBox.SelectedItem is not ComboBoxItem f) return;
             ClipperState.SetVideo(int.Parse((string)f.Tag), int.Parse((string)q.Tag));
+        }
+
+        private void CaptureBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (loading || CaptureBox.SelectedItem is not ComboBoxItem item) return;
+            ClipperState.SetCaptureGameWindow((string)item.Tag == "window");
         }
 
         private void AudioSwitch_Toggled(object sender, RoutedEventArgs e)

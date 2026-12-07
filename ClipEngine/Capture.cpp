@@ -43,7 +43,7 @@ static float QuerySdrWhiteNits(const wchar_t* gdiDeviceName)
     return 80.0f;
 }
 
-bool Capture::Init()
+bool Capture::Init(bool duplicate)
 {
     // 1. Find the GPU (adapter 0) and its first monitor (output 0)
     ComPtr<IDXGIFactory1> factory;
@@ -79,6 +79,15 @@ bool Capture::Init()
     // The encoder uses this device from its own threads
     ComPtr<ID3D10Multithread> mt;
     if (SUCCEEDED(m_device.As(&mt))) mt->SetMultithreadProtected(TRUE);
+
+    if (!duplicate)
+    {
+        // Window capture mode: we only need the GPU device and the monitor's size
+        m_width  = outDesc.DesktopCoordinates.right - outDesc.DesktopCoordinates.left;
+        m_height = outDesc.DesktopCoordinates.bottom - outDesc.DesktopCoordinates.top;
+        printf("[capture] GPU ready (window mode), monitor %dx%d, HDR %s\n", m_width, m_height, m_isHdr ? "on" : "off");
+        return true;
+    }
 
     // 3. Start duplicating the monitor.
     //    Asking for FP16 first means HDR desktops come through at full quality

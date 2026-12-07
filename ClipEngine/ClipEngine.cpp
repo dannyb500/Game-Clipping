@@ -9,6 +9,7 @@
 #include "AudioBuffer.h"
 #include "Muxer.h"
 #include "Clock.h"
+#include "WindowCapture.h"
 #include <windows.h>
 #include <cstdio>
 #include <cmath>
@@ -25,6 +26,7 @@ static const int AUDIO_BITRATE = 192'000;      // 96000, 128000, 160000 or 19200
 
 // ---------- Engine state ----------
 static bool              g_audioEnabled = true;
+static HWND              g_targetWindow = nullptr;   // game window to record, or null = whole monitor
 static std::thread       g_thread;
 static std::atomic<bool> g_running = false;
 static int               g_clipSeconds = 30;
@@ -98,35 +100,70 @@ static void OnAudio(const float* samples, UINT32 frames, LONGLONG time)
 
 // ================= Video =================
 
+// Makes sure 'tex' exists with this size and format (recreates it when they change)
+static void EnsureTexture(ID3D11Device* dev, ComPtr<ID3D11Texture2D>& tex, UINT w, UINT h, DXGI_FORMAT format, UINT bind)
+{
+    if (tex)
+    {
+        D3D11_TEXTURE2D_DESC d;
+        tex->GetDesc(&d);
+        if (d.Width == w && d.Height == h && d.Format == format) return;
+        tex.Reset();
+    }
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = w;  td.Height = h;
+    td.MipLevels = 1;  td.ArraySize = 1;
+    td.Format = format;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = bind;
+    dev->CreateTexture2D(&td, nullptr, &tex);
+}
+
 static void CaptureLoop()
 {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
-    Capture cap;
-    if (!cap.Init()) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
-    g_width = cap.Width();
-    g_height = cap.Height();
+    // Game window mode, or whole monitor?
+    HWND target = g_targetWindow;
+    bool windowMode = target != nullptr && IsWindow(target);
+
+    Capture cap;   // in window mode: only the GPU device (no monitor duplication)
+    if (!cap.Init(!windowMode)) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
+
+    WindowCapture wcap;
+    int outW = cap.Width(), outH = cap.Height();   // video size
+    if (windowMode)
+    {
+        if (wcap.Init(cap.Device(), target, cap.IsHdr()))
+        {
+            // Video is the window's size (never bigger than the monitor), even numbers for the encoder
+            outW = (std::min)(wcap.Width(), cap.Width()) & ~1;
+            outH = (std::min)(wcap.Height(), cap.Height()) & ~1;
+            if (outW < 64 || outH < 64) { outW = cap.Width() & ~1; outH = cap.Height() & ~1; } // minimised at start
+        }
+        else
+        {
+            printf("[engine] window capture failed, recording the whole monitor instead\n");
+            windowMode = false;
+            cap = Capture();
+            if (!cap.Init()) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
+        }
+    }
+    g_width = outW;
+    g_height = outH;
 
     Converter conv;
-    if (!conv.Init(cap.Device(), cap.Width(), cap.Height())) { CoUninitialize(); return; }
+    if (!conv.Init(cap.Device(), outW, outH)) { CoUninitialize(); return; }
 
     ToneMapper tone;
     if (!tone.Init(cap.Device())) { CoUninitialize(); return; }
 
     const LONGLONG FRAME_DUR = 10'000'000LL / FPS_OUT;   // one frame in 100ns units
 
-    // Copy of the latest screen image (SDR, BGRA). Re-sent when nothing changes.
-    D3D11_TEXTURE2D_DESC td = {};
-    td.Width = cap.Width();  td.Height = cap.Height();
-    td.MipLevels = 1;        td.ArraySize = 1;
-    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    td.SampleDesc.Count = 1;
-    td.Usage = D3D11_USAGE_DEFAULT;
-    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    ComPtr<ID3D11Texture2D> lastFrame;
-    cap.Device()->CreateTexture2D(&td, nullptr, &lastFrame);
-
-    ComPtr<ID3D11Texture2D> hdrCopy;   // created on the first HDR frame
+    ComPtr<ID3D11Texture2D> lastFrame;  // latest picture (SDR, BGRA, the source's size). Re-sent when nothing changes.
+    ComPtr<ID3D11Texture2D> hdrCopy;    // HDR source copied here so the tone-map shader can read it
+    bool hdrLogged = false;
 
     // Pool of NV12 textures, used in rotation (the encoder may still be reading older ones)
     const int POOL = 8;
@@ -134,7 +171,7 @@ static void CaptureLoop()
     for (auto& t : pool) conv.CreateNV12Texture(t);
 
     Encoder enc;
-    bool ok = enc.Init(cap.Device(), cap.Width(), cap.Height(), FPS_OUT, BITRATE,
+    bool ok = enc.Init(cap.Device(), outW, outH, FPS_OUT, BITRATE,
         [](EncodedPacket&& p)
         {
             g_packets++;
@@ -144,6 +181,7 @@ static void CaptureLoop()
     if (!ok) { printf("[engine] encoder init failed\n"); CoUninitialize(); return; }
 
     bool haveFrame = false;
+    bool windowClosedLogged = false;
     LONGLONG frameIndex = 0;
     LONGLONG startQpc = 0;   // real time of frame 0 (same clock as the audio)
     auto start = std::chrono::steady_clock::now();
@@ -158,36 +196,52 @@ static void CaptureLoop()
             : now < nextTick ? (UINT)std::chrono::duration_cast<std::chrono::milliseconds>(nextTick - now).count()
             : 0;
 
-        // Grab a new screen image if one arrives before then
+        // Grab a new picture if one arrives before then
         ComPtr<ID3D11Texture2D> frame;
-        LONGLONG t = 0;
-        HRESULT hr = cap.AcquireFrame(frame, t, waitMs);
+        UINT fw = 0, fh = 0;
+        HRESULT hr;
+        if (windowMode)
+        {
+            hr = wcap.TryGetFrame(frame, fw, fh);
+            if (hr != S_OK) Sleep((std::min)(waitMs, 2u));   // window capture has no "wait", so poll gently
+        }
+        else
+        {
+            LONGLONG t = 0;
+            hr = cap.AcquireFrame(frame, t, waitMs);
+            if (hr == S_OK)
+            {
+                D3D11_TEXTURE2D_DESC d;
+                frame->GetDesc(&d);
+                fw = d.Width;
+                fh = d.Height;
+            }
+        }
+
         if (hr == S_OK)
         {
             D3D11_TEXTURE2D_DESC fd;
             frame->GetDesc(&fd);
+            D3D11_BOX box = { 0, 0, 0, fw, fh, 1 };   // the part of the texture that is picture
 
             if (fd.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)
             {
                 // HDR: copy into a texture the shader can read, then tone map into lastFrame
-                if (!hdrCopy)
-                {
-                    D3D11_TEXTURE2D_DESC hd = fd;
-                    hd.Usage = D3D11_USAGE_DEFAULT;
-                    hd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                    hd.CPUAccessFlags = 0;
-                    hd.MiscFlags = 0;
-                    cap.Device()->CreateTexture2D(&hd, nullptr, &hdrCopy);
-                    printf("[engine] HDR frames detected, tone mapping on\n");
-                }
-                cap.Context()->CopyResource(hdrCopy.Get(), frame.Get());
+                EnsureTexture(cap.Device(), hdrCopy, fw, fh, fd.Format, D3D11_BIND_SHADER_RESOURCE);
+                EnsureTexture(cap.Device(), lastFrame, fw, fh, DXGI_FORMAT_B8G8R8A8_UNORM,
+                              D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+                cap.Context()->CopySubresourceRegion(hdrCopy.Get(), 0, 0, 0, 0, frame.Get(), 0, &box);
                 tone.Process(hdrCopy.Get(), lastFrame.Get(), cap.SdrWhiteNits());
+                if (!hdrLogged) { printf("[engine] HDR frames detected, tone mapping on\n"); hdrLogged = true; }
             }
             else
             {
-                cap.Context()->CopyResource(lastFrame.Get(), frame.Get());
+                EnsureTexture(cap.Device(), lastFrame, fw, fh, DXGI_FORMAT_B8G8R8A8_UNORM,
+                              D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+                cap.Context()->CopySubresourceRegion(lastFrame.Get(), 0, 0, 0, 0, frame.Get(), 0, &box);
             }
-            cap.ReleaseFrame();
+            frame.Reset();
+            if (!windowMode) cap.ReleaseFrame();
 
             if (!haveFrame)
             {
@@ -197,11 +251,18 @@ static void CaptureLoop()
                 printf("[engine] first frame received\n");
             }
         }
-        else if (hr == DXGI_ERROR_ACCESS_LOST)
+        else if (!windowMode && hr == DXGI_ERROR_ACCESS_LOST)
         {
             printf("[engine] access lost, reinitialising\n");
             cap = Capture();
             if (!cap.Init()) Sleep(500);
+        }
+
+        if (windowMode && wcap.IsClosed() && !windowClosedLogged)
+        {
+            // The app stops the engine when the game closes; until then, keep the last picture
+            printf("[engine] game window closed\n");
+            windowClosedLogged = true;
         }
 
         // Status print, once a second
@@ -217,7 +278,7 @@ static void CaptureLoop()
 
         if (!haveFrame) continue;
 
-        // Time for the next frame? Convert + send to the encoder
+        // Time for the next frame? Convert (and scale) + send to the encoder
         now = std::chrono::steady_clock::now();
         if (now >= nextTick)
         {
@@ -233,13 +294,19 @@ static void CaptureLoop()
     }
 
     enc.Shutdown();
-    cap.ReleaseFrame();
+    wcap.Close();
+    if (!windowMode) cap.ReleaseFrame();
     CoUninitialize();
 }
 
 // ================= Exported functions =================
 
-CLIP_API int Engine_Version() { return 8; }
+CLIP_API int Engine_Version() { return 9; }
+
+CLIP_API void Engine_SetCaptureWindow(void* hwnd)
+{
+    g_targetWindow = (HWND)hwnd;   // used by the next Engine_Start; null = whole monitor
+}
 
 CLIP_API void Engine_Configure(int fps, int bitrateKbps, int recordAudio)
 {

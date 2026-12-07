@@ -193,8 +193,12 @@ namespace Game_Clipping
                 if (name != ClipperState.CurrentGame)
                 {
                     Log(name != null ? $"Game detected: {name} ({game!.ExePath})" : $"Game closed: {ClipperState.CurrentGame}");
-                    ClipperState.SetCurrentGame(name);
+                    bool wasRunning = engineRunning;
+                    ClipperState.SetCurrentGame(name, game?.ProcessId);
                     ApplyEngineState();
+
+                    // Already recording the whole screen (Only-while-gaming off)? Switch to the game's window
+                    if (wasRunning && engineRunning && ClipperState.Settings.CaptureGameWindow) RestartEngine();
                 }
             }
             finally
@@ -228,6 +232,15 @@ namespace Game_Clipping
         {
             var st = ClipperState.Settings;
             ClipEngine.Engine_Configure(st.Fps, st.BitrateKbps, st.RecordAudio ? 1 : 0);
+
+            // Record the game's window, or the whole monitor
+            IntPtr target = IntPtr.Zero;
+            if (st.CaptureGameWindow && ClipperState.CurrentGameProcessId is int pid)
+            {
+                try { target = Process.GetProcessById(pid).MainWindowHandle; } catch { /* game just closed */ }
+            }
+            ClipEngine.Engine_SetCaptureWindow(target);
+            Log(target != IntPtr.Zero ? "Capture: game window" : "Capture: whole screen");
         }
 
         // A setting the engine reads at start changed: restart it (this clears the buffer)
