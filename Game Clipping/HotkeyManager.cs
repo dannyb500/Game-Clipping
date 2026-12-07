@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using WinRT.Interop;
@@ -35,7 +35,7 @@ namespace Game_Clipping
         private readonly System.Collections.Generic.List<int> ids = new();
 
         // Other code subscribes to this to hear about presses
-        public event Action<int> HotkeyPressed;
+        public event Action<int>? HotkeyPressed;
 
         public HotkeyManager(Window window)
         {
@@ -49,6 +49,12 @@ namespace Game_Clipping
             bool ok = RegisterHotKey(hwnd, id, modifiers | MOD_NOREPEAT, key);
             if (ok) ids.Add(id);
             return ok;
+        }
+
+        public void Unregister(int id)
+        {
+            UnregisterHotKey(hwnd, id);
+            ids.Remove(id);
         }
 
         // Sees every message for the window, like your old WndProc

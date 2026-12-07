@@ -1,10 +1,17 @@
+using Game_Clipping.Pages;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.AppNotifications.Builder;
 using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Windows.Storage;
+using Windows.Storage.FileProperties;
 
 namespace Game_Clipping
 {
@@ -17,25 +24,54 @@ namespace Game_Clipping
 
         private HotkeyManager hotkeys;
         private DispatcherQueueTimer timer;
-        private bool gameRunning = false;
+        private readonly GameDetector detector = new();
+        private bool detecting;        // a detection pass is already running
+        private bool engineRunning;
+        private readonly TrayIcon tray;
+        private bool quitting;         // true when really exiting (not just hiding to the tray)
 
         public MainWindow()
         {
             InitializeComponent();
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 800));
+            ClipperState.WindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
+            // Tray icon by the clock
+            tray = new TrayIcon(ClipperState.WindowHandle, "Game Clipping");
+            tray.OpenRequested += ShowWindow;
+            tray.SaveClipRequested += () => OnHotkey(1);
+            tray.QuitRequested += Quit;
+            tray.CanSaveClip = () => engineRunning;
+
+            // The X button hides to the tray (unless turned off in Settings, or we're quitting)
+            AppWindow.Closing += (s, e) =>
+            {
+                if (quitting || !ClipperState.Settings.CloseToTray) return;
+                e.Cancel = true;
+                AppWindow.Hide();
+                ShowTrayHintOnce();
+            };
+
+#if DEBUG
             AllocConsole();
-
-            // Turn off QuickEdit, so clicking the console can't freeze the app
-            IntPtr input = GetStdHandle(-10);             // STD_INPUT_HANDLE
+            IntPtr input = GetStdHandle(-10);
             if (GetConsoleMode(input, out uint mode))
             {
-                mode &= ~0x0040u;                         // ENABLE_QUICK_EDIT_MODE off
-                mode |= 0x0080u;                          // ENABLE_EXTENDED_FLAGS
+                mode &= ~0x0040u;   // QuickEdit off
+                mode |= 0x0080u;
                 SetConsoleMode(input, mode);
             }
-
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
+#endif
             Log("Console ready");
+
+            // Start on the Library page
+            TopNav.SelectedIndex = 0;
+
+            // Windows notifications ("Clip saved" with Open / Trim buttons).
+            // Subscribe BEFORE Register, as the Windows App SDK requires.
+            AppNotificationManager.Default.NotificationInvoked += OnNotificationInvoked;
+            AppNotificationManager.Default.Register();
 
             // game detection
             timer = DispatcherQueue.CreateTimer();
@@ -45,19 +81,97 @@ namespace Game_Clipping
 
             // hotkey
             hotkeys = new HotkeyManager(this);
-            bool ok = hotkeys.Register(1, HotkeyManager.MOD_ALT, HotkeyManager.VK_F9);
-            Log(ok ? "Alt+F9 registered" : "FAILED to register Alt+F9");
+            bool ok = hotkeys.Register(1, ClipperState.Settings.HotkeyModifiers, ClipperState.Settings.HotkeyKey);
+            Log(ok ? $"{ClipperState.HotkeyText} registered" : $"FAILED to register {ClipperState.HotkeyText}");
+            tray.HotkeyText = ClipperState.HotkeyText;
+
+            // While Settings is waiting for a new shortcut, the current one must not fire
+            ClipperState.HotkeyPaused = paused =>
+            {
+                if (paused) hotkeys.Unregister(1);
+                else hotkeys.Register(1, ClipperState.Settings.HotkeyModifiers, ClipperState.Settings.HotkeyKey);
+            };
+
+            // Settings › Save clip shortcut: swap to the new key, or keep the old one if it's taken
+            ClipperState.HotkeyChanger = (mods, key) =>
+            {
+                hotkeys.Unregister(1); // (already unregistered while picking; harmless twice)
+                if (hotkeys.Register(1, mods, key))
+                {
+                    tray.HotkeyText = ClipperState.FormatHotkey(mods, key);
+                    DispatcherQueue.TryEnqueue(UpdateStatus);
+                    return true;
+                }
+                hotkeys.Register(1, ClipperState.Settings.HotkeyModifiers, ClipperState.Settings.HotkeyKey);
+                return false;
+            };
             hotkeys.HotkeyPressed += OnHotkey;
 
-            // engine
+            // engine: starts now, or when a game opens (Settings › Only record while a game is running)
             Log($"Engine version: {ClipEngine.Engine_Version()}");
-            ClipEngine.Engine_Start(30);
+            ApplyEngineState();
+            ClipperState.GameSettingsChanged += () => { ApplyEngineState(); OnTick(timer, null!); };
+
+            // Library's Trim button → switch to the Editor tab
+            ClipperState.OpenEditorRequested += () => TopNav.SelectedIndex = 1;
+
+            // Settings changed the clip length → restart the engine with the new buffer size
+            ClipperState.ClipLengthChanged += RestartEngine;
+            ClipperState.EngineSettingsChanged += RestartEngine;
 
             this.Closed += (s, e) =>
             {
-                ClipEngine.Engine_Stop();
+                timer.Stop();
+                tray.Dispose();
+                if (engineRunning) ClipEngine.Engine_Stop();
                 hotkeys.Dispose();
+                AppNotificationManager.Default.Unregister();
             };
+        }
+
+        // ---------- Window / tray ----------
+        public void ShowWindow()
+        {
+            AppWindow.Show();
+            if (AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized)
+                p.Restore();
+            Activate();
+        }
+
+        private void Quit()
+        {
+            quitting = true;
+            Close(); // runs the Closed handler: stops the engine, removes the tray icon
+        }
+
+        private void ShowTrayHintOnce()
+        {
+            if (ClipperState.Settings.TrayHintShown) return;
+            ClipperState.Settings.TrayHintShown = true;
+            ClipperState.Settings.Save();
+
+            AppNotificationManager.Default.Show(new AppNotificationBuilder()
+                .AddText("Game Clipping is still running")
+                .AddText("It keeps recording in the background. Right-click the tray icon to quit.")
+                .BuildNotification());
+        }
+
+        // ---------- Navigation ----------
+        private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            var list = (ListView)sender;
+            if (list.SelectedItem is not ListViewItem item) return; // the other list being cleared
+
+            // Only one rail item is highlighted at a time across both lists
+            if (list == TopNav) BottomNav.SelectedItem = null;
+            else TopNav.SelectedItem = null;
+
+            switch (item.Tag as string)
+            {
+                case "Library":  ContentFrame.Navigate(typeof(LibraryPage)); break;
+                case "Editor":   ContentFrame.Navigate(typeof(EditorPage)); break;
+                case "Settings": ContentFrame.Navigate(typeof(SettingsPage)); break;
+            }
         }
 
         private static void Log(string message)
@@ -65,38 +179,167 @@ namespace Game_Clipping
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {message}");
         }
 
-        private void OnTick(DispatcherQueueTimer sender, object args)
+        // ---------- Game detection ----------
+        private async void OnTick(DispatcherQueueTimer sender, object args)
         {
-            bool running = Process.GetProcessesByName("notepad").Length > 0;
+            if (detecting) return;
+            detecting = true;
+            try
+            {
+                var custom = ClipperState.Settings.CustomGames.ToArray();
+                var game = await Task.Run(() => detector.Detect(custom)); // off the UI thread
+                string? name = game?.Name;
 
-            if (running && !gameRunning)
-            {
-                StatusText.Text = "Game running: Notepad";
-                gameRunning = true;
-                Log("Game opened");
+                if (name != ClipperState.CurrentGame)
+                {
+                    Log(name != null ? $"Game detected: {name} ({game!.ExePath})" : $"Game closed: {ClipperState.CurrentGame}");
+                    ClipperState.SetCurrentGame(name);
+                    ApplyEngineState();
+                }
             }
-            else if (!running && gameRunning)
+            finally
             {
-                StatusText.Text = "No game running";
-                gameRunning = false;
-                Log("Game closed");
+                detecting = false;
             }
         }
 
+        // Starts or stops the replay buffer depending on the setting and whether a game is running
+        private void ApplyEngineState()
+        {
+            bool shouldRun = !ClipperState.Settings.OnlyWhileGaming || ClipperState.CurrentGame != null;
+
+            if (shouldRun && !engineRunning)
+            {
+                ConfigureEngine();
+                ClipEngine.Engine_Start(ClipperState.Settings.ClipSeconds);
+                engineRunning = true;
+                Log("Replay buffer started");
+            }
+            else if (!shouldRun && engineRunning)
+            {
+                ClipEngine.Engine_Stop();
+                engineRunning = false;
+                Log("Replay buffer stopped");
+            }
+            UpdateStatus();
+        }
+
+        private static void ConfigureEngine()
+        {
+            var st = ClipperState.Settings;
+            ClipEngine.Engine_Configure(st.Fps, st.BitrateKbps, st.RecordAudio ? 1 : 0);
+        }
+
+        // A setting the engine reads at start changed: restart it (this clears the buffer)
+        private void RestartEngine()
+        {
+            if (engineRunning)
+            {
+                ClipEngine.Engine_Stop();
+                ConfigureEngine();
+                ClipEngine.Engine_Start(ClipperState.Settings.ClipSeconds);
+                Log("Engine restarted with new settings");
+            }
+            UpdateStatus();
+        }
+
+        private void UpdateStatus()
+        {
+            string? game = ClipperState.CurrentGame;
+            if (!engineRunning)
+            {
+                ClipperState.SetStatus("Waiting for a game · the replay buffer starts by itself when one opens");
+                tray.SetTooltip("Game Clipping · waiting for a game");
+            }
+            else
+            {
+                ClipperState.SetStatus($"Replay buffer is on{(game != null ? $" · {game}" : "")} · keeping the last {ClipperState.Settings.ClipSeconds} seconds · {ClipperState.HotkeyText} to save");
+                tray.SetTooltip($"Game Clipping · recording{(game != null ? $" {game}" : "")}");
+            }
+        }
+
+        // ---------- Saving a clip ----------
         private async void OnHotkey(int id)
         {
             if (id != 1) return;
 
-            string folder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clipper");
-            Directory.CreateDirectory(folder);
-            string file = Path.Combine(folder, $"clip_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+            if (!engineRunning)
+            {
+                Log("Alt+F9 pressed, but the replay buffer is off (no game running)");
+                return;
+            }
 
-            StatusText.Text = "Saving...";
+            // File name: "<Game>_<date>_<time>.mp4", so the Library can show and filter by game
+            string game = ClipperState.CurrentGame ?? "Desktop";
+            game = string.Join("", game.Split(Path.GetInvalidFileNameChars())).Trim();
+            Directory.CreateDirectory(ClipperState.ClipFolder);
+            string file = Path.Combine(ClipperState.ClipFolder, $"{game}_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+
             int result = await Task.Run(() => ClipEngine.Engine_SaveClip(file));
+            Log(result == 0 ? $"Saved: {file}" : $"Save failed (code {result})");
 
-            StatusText.Text = result == 0 ? $"Saved: {file}" : $"Save failed (code {result})";
-            Log(StatusText.Text);
+            if (result == 0)
+            {
+                ClipperState.NotifyClipsChanged(); // the Library page refreshes itself
+                await ShowClipSavedNotification(file);
+            }
+        }
+
+        // ---------- Notification (design A) ----------
+        private async Task ShowClipSavedNotification(string clipPath)
+        {
+            var builder = new AppNotificationBuilder()
+                .AddArgument("action", "open").AddArgument("path", clipPath)   // clicking the body = Open
+                .AddText("Clip saved")
+                .AddText($"{ClipperState.CurrentGame ?? "Desktop"} · last {ClipperState.Settings.ClipSeconds} seconds")
+                .AddButton(new AppNotificationButton("Open")
+                    .AddArgument("action", "open").AddArgument("path", clipPath))
+                .AddButton(new AppNotificationButton("Trim")
+                    .AddArgument("action", "trim").AddArgument("path", clipPath));
+
+            // Thumbnail: save a small picture of the clip and show it in the notification
+            try
+            {
+                string thumbDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameClipping", "thumbs");
+                Directory.CreateDirectory(thumbDir);
+                string thumbPath = Path.Combine(thumbDir, Path.GetFileNameWithoutExtension(clipPath) + ".jpg");
+
+                var file = await StorageFile.GetFileFromPathAsync(clipPath);
+                using (var thumb = await file.GetThumbnailAsync(ThumbnailMode.VideosView, 360))
+                using (var output = File.Create(thumbPath))
+                {
+                    await thumb.AsStreamForRead().CopyToAsync(output);
+                }
+                builder.SetInlineImage(new Uri(thumbPath));
+            }
+            catch (Exception ex)
+            {
+                Log($"No thumbnail for notification: {ex.Message}"); // still show it, just without the picture
+            }
+
+            AppNotificationManager.Default.Show(builder.BuildNotification());
+        }
+
+        // Runs when a notification (or one of its buttons) is clicked. Comes in on a background thread.
+        private void OnNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
+        {
+            args.Arguments.TryGetValue("action", out string? action);
+            args.Arguments.TryGetValue("path", out string? path);
+            if (path == null || !File.Exists(path)) return;
+
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (action == "trim")
+                {
+                    ShowWindow();                     // bring the window back, even from the tray
+                    ClipperState.OpenInEditor(path);  // switches to the Editor with this clip
+                }
+                else
+                {
+                    // Open in the default video player
+                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                }
+            });
         }
     }
 }

@@ -19,11 +19,12 @@
 #include <chrono>
 
 // ---------- Settings ----------
-static const int FPS_OUT = 60;
-static const int BITRATE = 20'000'000;   // video, bits per second
+static int FPS_OUT = 60;                    // set by Engine_Configure
+static int BITRATE = 20'000'000;   // video, bits per second
 static const int AUDIO_BITRATE = 192'000;      // 96000, 128000, 160000 or 192000
 
 // ---------- Engine state ----------
+static bool              g_audioEnabled = true;
 static std::thread       g_thread;
 static std::atomic<bool> g_running = false;
 static int               g_clipSeconds = 30;
@@ -238,7 +239,16 @@ static void CaptureLoop()
 
 // ================= Exported functions =================
 
-CLIP_API int Engine_Version() { return 7; }
+CLIP_API int Engine_Version() { return 8; }
+
+CLIP_API void Engine_Configure(int fps, int bitrateKbps, int recordAudio)
+{
+    if (g_running) { printf("[engine] Configure ignored: stop the engine first\n"); return; }
+    FPS_OUT = (fps >= 10 && fps <= 240) ? fps : 60;
+    BITRATE = (bitrateKbps >= 1000) ? bitrateKbps * 1000 : 20'000'000;
+    g_audioEnabled = recordAudio != 0;
+    printf("[engine] configured: %d fps, %d kbps, audio %s\n", FPS_OUT, BITRATE / 1000, g_audioEnabled ? "on" : "off");
+}
 
 CLIP_API int Engine_Start(int clipSeconds)
 {
@@ -253,7 +263,9 @@ CLIP_API int Engine_Start(int clipSeconds)
     g_aacReady = false;
     g_audioStart = -1;
     g_audioPos = 0;
-    if (!g_audio.Start(OnAudio))
+    if (!g_audioEnabled)
+        printf("[engine] audio is off\n");
+    else if (!g_audio.Start(OnAudio))
         printf("[engine] audio capture failed, continuing without audio\n");
 
     g_running = true;

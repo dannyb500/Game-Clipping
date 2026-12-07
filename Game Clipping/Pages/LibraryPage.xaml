@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Game_Clipping.Pages.LibraryPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:Game_Clipping.Models">
+
+    <Grid Padding="32,24,32,20" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: title + search -->
+        <Grid>
+            <TextBlock Text="Clips" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <ComboBox x:Name="GameFilter" Width="180" SelectionChanged="GameFilter_SelectionChanged" />
+                <AutoSuggestBox x:Name="Search" Width="240"
+                                PlaceholderText="Search clips" QueryIcon="Find"
+                                TextChanged="Search_TextChanged" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Replay buffer status -->
+        <InfoBar x:Name="BufferBar" Grid.Row="1" IsOpen="True" IsClosable="False"
+                 Severity="Informational" Title="Recording" Message="Starting…">
+            <InfoBar.ActionButton>
+                <Button Content="Open folder" Click="OpenFolder_Click" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
+        <!-- Grid of clips + details pane -->
+        <Grid Grid.Row="2" ColumnSpacing="20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="300" />
+            </Grid.ColumnDefinitions>
+
+            <GridView x:Name="ClipGrid" ItemsSource="{x:Bind VisibleClips}"
+                      SelectionMode="Single" SelectionChanged="ClipGrid_SelectionChanged">
+                <GridView.ItemTemplate>
+                    <DataTemplate x:DataType="models:ClipItem">
+                        <StackPanel Width="200" Spacing="8" Padding="0,0,0,8">
+                            <Grid Height="112" CornerRadius="6"
+                                  Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6"
+                                        Padding="6,1" CornerRadius="3" Background="#B8000000">
+                                    <TextBlock Text="{x:Bind DurationText, Mode=OneWay}" FontSize="11" Foreground="White" />
+                                </Border>
+                            </Grid>
+                            <StackPanel Padding="4,0">
+                                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{x:Bind DateText}" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </DataTemplate>
+                </GridView.ItemTemplate>
+            </GridView>
+
+            <!-- Empty state -->
+            <TextBlock x:Name="EmptyText" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"
+                       TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="No clips here yet. Open a game and press Alt + F9 to save what just happened." TextWrapping="Wrap" MaxWidth="320" />
+
+            <!-- Details pane -->
+            <Border x:Name="DetailsPane" Grid.Column="1" Padding="16" CornerRadius="8" VerticalAlignment="Stretch"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Grid RowSpacing="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Height="150" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                        <Image Source="{x:Bind Selected.Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                    </Grid>
+
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="{x:Bind Selected.Title, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind Selected.DateText, Mode=OneWay}" FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="2" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Content="Trim" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="Trim_Click" />
+                        <Button Grid.Column="1" Content="Share" HorizontalAlignment="Stretch" Click="Share_Click" />
+                    </Grid>
+
+                    <StackPanel Grid.Row="3" Spacing="8" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,14,0,0">
+                        <Grid><TextBlock Text="File" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /><TextBlock Text="{x:Bind Selected.Name, Mode=OneWay}" HorizontalAlignment="Right" MaxWidth="170" TextTrimming="CharacterEllipsis" /></Grid>
+                        <Grid><TextBlock Text="Length" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /><TextBlock Text="{x:Bind Selected.DurationText, Mode=OneWay}" HorizontalAlignment="Right" /></Grid>
+                        <Grid><TextBlock Text="Resolution" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /><TextBlock Text="{x:Bind Selected.QualityText, Mode=OneWay}" HorizontalAlignment="Right" /></Grid>
+                        <Grid><TextBlock Text="Size" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /><TextBlock Text="{x:Bind Selected.SizeText, Mode=OneWay}" HorizontalAlignment="Right" /></Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="8">
+                        <Button Content="Show in folder" Click="ShowInFolder_Click" />
+                        <Button Click="Delete_Click" ToolTipService.ToolTip="Delete clip">
+                            <SymbolIcon Symbol="Delete" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>

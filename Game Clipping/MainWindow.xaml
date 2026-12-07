@@ -3,36 +3,73 @@
     x:Class="Game_Clipping.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:Game_Clipping"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d"
     Title="Game Clipping">
 
+    <!-- Windows 11 "Mica" background -->
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid Padding="24" RowSpacing="16">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
+    <Window.Content>
+        <Grid>
+            <Grid.Resources>
+                <!-- One rail button: icon with a small label underneath -->
+                <Style x:Key="RailItem" TargetType="ListViewItem">
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="Width" Value="64" />
+                    <Setter Property="Height" Value="56" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="0,2" />
+                    <Setter Property="HorizontalContentAlignment" Value="Center" />
+                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                </Style>
+            </Grid.Resources>
 
-        <StackPanel>
-            <TextBlock Text="Games" Style="{StaticResource TitleTextBlockStyle}"/>
-            <TextBlock x:Name="StatusText" Text="No game running" Opacity="0.7"/>
-        </StackPanel>
-        
-        <GridView Grid.Row="1" SelectionMode="Single">
-            <StackPanel Width="140" Spacing="8" Padding="8">
-                <Border Height="140" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
-                <TextBlock Text="Roblox" HorizontalAlignment="Center"/>
-            </StackPanel>
-            <StackPanel Width="140" Spacing="8" Padding="8">
-                <Border Height="140" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
-                <TextBlock Text="Counter-Strike 2" HorizontalAlignment="Center"/>
-            </StackPanel>
-        </GridView>
-    </Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Slim side rail (top items + Settings at the bottom) -->
+            <Grid Padding="4,4,4,8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <ListView x:Name="TopNav" SelectionMode="Single" SelectionChanged="Nav_SelectionChanged"
+                          ItemContainerStyle="{StaticResource RailItem}">
+                    <ListViewItem Tag="Library" ToolTipService.ToolTip="Library">
+                        <StackPanel Spacing="4">
+                            <FontIcon Glyph="&#xE8F1;" FontSize="18" />
+                            <TextBlock Text="Library" FontSize="11" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </ListViewItem>
+                    <ListViewItem Tag="Editor" ToolTipService.ToolTip="Editor">
+                        <StackPanel Spacing="4">
+                            <FontIcon Glyph="&#xE8C6;" FontSize="18" />
+                            <TextBlock Text="Editor" FontSize="11" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </ListViewItem>
+                </ListView>
+
+                <ListView x:Name="BottomNav" Grid.Row="1" SelectionMode="Single" SelectionChanged="Nav_SelectionChanged"
+                          ItemContainerStyle="{StaticResource RailItem}">
+                    <ListViewItem Tag="Settings" ToolTipService.ToolTip="Settings">
+                        <StackPanel Spacing="4">
+                            <FontIcon Glyph="&#xE713;" FontSize="18" />
+                            <TextBlock Text="Settings" FontSize="11" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </ListViewItem>
+                </ListView>
+            </Grid>
+
+            <!-- Page area, with the slightly lighter rounded panel Windows 11 apps use -->
+            <Border Grid.Column="1" CornerRadius="8,0,0,0" BorderThickness="1,1,0,0"
+                    Background="{ThemeResource LayerFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                <Frame x:Name="ContentFrame" />
+            </Border>
+        </Grid>
+    </Window.Content>
 </Window>

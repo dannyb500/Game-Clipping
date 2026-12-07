@@ -4,7 +4,7 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="ClipEngine/ClipEngine.vcxproj">
+  <Project Path="ClipEngine/ClipEngine.vcxproj" Id="10368cac-08fb-4842-a5d9-5ef7b2dd4936">
     <Platform Solution="*|ARM64" Project="x64" />
   </Project>
   <Project Path="Game Clipping/Game Clipping.csproj">
