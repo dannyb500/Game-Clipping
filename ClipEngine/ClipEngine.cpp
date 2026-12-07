@@ -29,7 +29,11 @@ static const int AUDIO_BITRATE = 192'000;      // 96000, 128000, 160000 or 19200
 
 // ---------- Engine state ----------
 static bool              g_audioEnabled = true;
-static HWND              g_targetWindow = nullptr;
+static HWND              g_targetWindow = nullptr;   // the game's window (also picks which monitor to record)
+static bool              g_windowOnly = true;        // true = only that window, false = its whole monitor
+static HMONITOR          g_monitor = nullptr;        // full screen: a chosen monitor (null = the one the game is on)
+static bool              g_audioGameOnly = false;    // true = only the game's sound
+static DWORD             g_gamePid = 0;
 static MicCapture        g_mic;
 static bool              g_micEnabled = false;
 static std::wstring      g_micDevice;                 // empty = default microphone
@@ -140,12 +144,15 @@ static void CaptureLoop()
 {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
-    // Game window mode, or whole monitor?
+    // Game window mode, or whole monitor? Either way, use the monitor the game is on
     HWND target = g_targetWindow;
-    bool windowMode = target != nullptr && IsWindow(target);
+    bool hasTarget = target != nullptr && IsWindow(target);
+    bool windowMode = hasTarget && g_windowOnly;
+    HMONITOR monitor = hasTarget ? MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST) : nullptr;
+    if (!windowMode && g_monitor) monitor = g_monitor;   // the user picked a monitor for full screen
 
     Capture cap;   // in window mode: only the GPU device (no monitor duplication)
-    if (!cap.Init(!windowMode)) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
+    if (!cap.Init(!windowMode, monitor)) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
 
     WindowCapture wcap;
     int outW = cap.Width(), outH = cap.Height();   // video size
@@ -163,7 +170,7 @@ static void CaptureLoop()
             printf("[engine] window capture failed, recording the whole monitor instead\n");
             windowMode = false;
             cap = Capture();
-            if (!cap.Init()) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
+            if (!cap.Init(true, monitor)) { printf("[engine] capture init failed\n"); CoUninitialize(); return; }
         }
     }
     g_width = outW;
@@ -269,9 +276,11 @@ static void CaptureLoop()
         }
         else if (!windowMode && hr == DXGI_ERROR_ACCESS_LOST)
         {
-            printf("[engine] access lost, reinitialising\n");
-            cap = Capture();
-            if (!cap.Init()) Sleep(500);
+            // Resolution change, full-screen switch, UAC prompt, ... Restart recording on the
+            // same GPU device so our textures and the encoder keep working; keep the last
+            // picture in the meantime. Different sizes are scaled by the converter.
+            printf("[engine] screen changed, reconnecting\n");
+            if (!cap.Reduplicate()) Sleep(250);
         }
 
         if (windowMode && wcap.IsClosed() && !windowClosedLogged)
@@ -317,7 +326,7 @@ static void CaptureLoop()
 
 // ================= Exported functions =================
 
-CLIP_API int Engine_Version() { return 10; }
+CLIP_API int Engine_Version() { return 12; }
 
 CLIP_API void Engine_ConfigureMic(int enabled, const wchar_t* deviceId, float volume)
 {
@@ -332,9 +341,22 @@ CLIP_API void Engine_ShowOverlay(const wchar_t* title, const wchar_t* subtitle, 
     Overlay_Show(title, subtitle, durationMs, success != 0);
 }
 
-CLIP_API void Engine_SetCaptureWindow(void* hwnd)
+CLIP_API void Engine_SetCaptureTarget(void* gameWindow, int windowOnly)
 {
-    g_targetWindow = (HWND)hwnd;   // used by the next Engine_Start; null = whole monitor
+    g_targetWindow = (HWND)gameWindow;   // used by the next Engine_Start; null = primary monitor
+    g_windowOnly = windowOnly != 0;
+}
+
+CLIP_API void Engine_SetCaptureMonitor(void* monitor)
+{
+    g_monitor = (HMONITOR)monitor;       // used by the next Engine_Start; null = follow the game
+}
+
+CLIP_API void Engine_ConfigureAudioSource(int gameOnly, unsigned int gameProcessId)
+{
+    if (g_running) { printf("[engine] ConfigureAudioSource ignored: stop the engine first\n"); return; }
+    g_audioGameOnly = gameOnly != 0;
+    g_gamePid = gameProcessId;
 }
 
 CLIP_API void Engine_Configure(int fps, int bitrateKbps, int recordAudio)
@@ -360,11 +382,24 @@ CLIP_API int Engine_Start(int clipSeconds)
     g_audioStart = -1;
     g_audioPos = 0;
     if (!g_audioEnabled)
+    {
         printf("[engine] audio is off\n");
-    else if (!g_audio.Start(OnAudio))
-        printf("[engine] audio capture failed, continuing without audio\n");
-    else if (g_micEnabled && !g_mic.Start(g_micDevice, g_audio.SampleRate(), g_audio.Channels()))
-        printf("[engine] microphone failed, continuing without it\n");
+    }
+    else
+    {
+        bool audioOk = false;
+        if (g_audioGameOnly && g_gamePid != 0)
+        {
+            audioOk = g_audio.Start(OnAudio, g_gamePid);   // only the game's sound
+            if (!audioOk) printf("[engine] game-only audio not available, recording everything you hear instead\n");
+        }
+        if (!audioOk) audioOk = g_audio.Start(OnAudio, 0);  // everything you hear
+
+        if (!audioOk)
+            printf("[engine] audio capture failed, continuing without audio\n");
+        else if (g_micEnabled && !g_mic.Start(g_micDevice, g_audio.SampleRate(), g_audio.Channels()))
+            printf("[engine] microphone failed, continuing without it\n");
+    }
 
     g_running = true;
     g_thread = std::thread(CaptureLoop);

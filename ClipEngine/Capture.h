@@ -9,7 +9,13 @@ using Microsoft::WRL::ComPtr;
 class Capture
 {
 public:
-    bool Init(bool duplicate = true);               // false = only set up the GPU (window capture mode)                                    // set up GPU + duplication
+    // Sets up the GPU and (if duplicate) starts recording 'monitor'.
+    // monitor = null means the primary monitor. duplicate = false: GPU only (window capture mode).
+    bool Init(bool duplicate = true, HMONITOR monitor = nullptr);
+
+    // Restarts monitor recording on the SAME GPU device, after "access lost"
+    // (resolution change, full-screen switch, UAC prompt...). Existing textures stay valid.
+    bool Reduplicate();
     HRESULT AcquireFrame(ComPtr<ID3D11Texture2D>& frame, LONGLONG& qpcTime, UINT timeoutMs);
     void ReleaseFrame();
 
@@ -26,6 +32,8 @@ private:
     ComPtr<ID3D11Device>           m_device;
     ComPtr<ID3D11DeviceContext>    m_context;
     ComPtr<IDXGIOutputDuplication> m_dup;
+    ComPtr<IDXGIOutput>            m_output;            // the monitor being recorded
+    bool Duplicate();
     std::wstring m_deviceName;                      // e.g. \\.\DISPLAY1
     int   m_width = 0, m_height = 0;
     bool  m_holdingFrame = false;

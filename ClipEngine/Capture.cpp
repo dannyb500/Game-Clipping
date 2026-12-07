@@ -43,26 +43,47 @@ static float QuerySdrWhiteNits(const wchar_t* gdiDeviceName)
     return 80.0f;
 }
 
-bool Capture::Init(bool duplicate)
+bool Capture::Init(bool duplicate, HMONITOR monitor)
 {
-    // 1. Find the GPU (adapter 0) and its first monitor (output 0)
+    if (!monitor) monitor = MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+
+    // 1. Find the GPU and output (monitor) that match. On laptops with two GPUs,
+    //    each monitor belongs to one of them, so check every GPU.
     ComPtr<IDXGIFactory1> factory;
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return false;
 
     ComPtr<IDXGIAdapter1> adapter;
-    if (FAILED(factory->EnumAdapters1(0, &adapter))) return false;
-
-    ComPtr<IDXGIOutput> output;
-    if (FAILED(adapter->EnumOutputs(0, &output))) { printf("[capture] no monitor on adapter 0\n"); return false; }
+    ComPtr<IDXGIAdapter1> firstAdapter;
+    ComPtr<IDXGIOutput>   firstOutput;
+    for (UINT a = 0; !m_output; a++)
+    {
+        ComPtr<IDXGIAdapter1> candidate;
+        if (factory->EnumAdapters1(a, &candidate) == DXGI_ERROR_NOT_FOUND) break;
+        for (UINT o = 0; ; o++)
+        {
+            ComPtr<IDXGIOutput> out;
+            if (candidate->EnumOutputs(o, &out) == DXGI_ERROR_NOT_FOUND) break;
+            if (!firstOutput) { firstAdapter = candidate; firstOutput = out; }
+            DXGI_OUTPUT_DESC d;
+            out->GetDesc(&d);
+            if (d.Monitor == monitor) { adapter = candidate; m_output = out; break; }
+        }
+    }
+    if (!m_output)
+    {
+        if (!firstOutput) { printf("[capture] no monitor found\n"); return false; }
+        adapter = firstAdapter;   // monitor not found (unplugged?): use the first one
+        m_output = firstOutput;
+    }
 
     DXGI_OUTPUT_DESC outDesc = {};
-    output->GetDesc(&outDesc);
+    m_output->GetDesc(&outDesc);
     m_deviceName = outDesc.DeviceName;
 
     // Is HDR on? (HDR desktops use the PQ / BT.2020 colour space)
     m_isHdr = false;
     ComPtr<IDXGIOutput6> output6;
-    if (SUCCEEDED(output.As(&output6)))
+    if (SUCCEEDED(m_output.As(&output6)))
     {
         DXGI_OUTPUT_DESC1 d1 = {};
         output6->GetDesc1(&d1);
@@ -80,20 +101,34 @@ bool Capture::Init(bool duplicate)
     ComPtr<ID3D10Multithread> mt;
     if (SUCCEEDED(m_device.As(&mt))) mt->SetMultithreadProtected(TRUE);
 
+    m_width  = outDesc.DesktopCoordinates.right - outDesc.DesktopCoordinates.left;
+    m_height = outDesc.DesktopCoordinates.bottom - outDesc.DesktopCoordinates.top;
+
     if (!duplicate)
     {
         // Window capture mode: we only need the GPU device and the monitor's size
-        m_width  = outDesc.DesktopCoordinates.right - outDesc.DesktopCoordinates.left;
-        m_height = outDesc.DesktopCoordinates.bottom - outDesc.DesktopCoordinates.top;
-        printf("[capture] GPU ready (window mode), monitor %dx%d, HDR %s\n", m_width, m_height, m_isHdr ? "on" : "off");
+        printf("[capture] GPU ready (window mode), monitor %ls %dx%d, HDR %s\n",
+            m_deviceName.c_str(), m_width, m_height, m_isHdr ? "on" : "off");
         return true;
     }
 
-    // 3. Start duplicating the monitor.
-    //    Asking for FP16 first means HDR desktops come through at full quality
-    //    (16-bit float, linear). SDR desktops still come through as 8-bit BGRA.
+    if (!Duplicate()) return false;
+    printf("[capture] ready: %ls %dx%d, HDR %s, SDR white %.0f nits\n",
+        m_deviceName.c_str(), m_width, m_height, m_isHdr ? "on" : "off", m_sdrWhiteNits);
+    return true;
+}
+
+// 3. Start duplicating the monitor.
+//    Asking for FP16 first means HDR desktops come through at full quality
+//    (16-bit float, linear). SDR desktops still come through as 8-bit BGRA.
+bool Capture::Duplicate()
+{
+    m_holdingFrame = false;
+    m_dup.Reset();
+
+    HRESULT hr = E_FAIL;
     ComPtr<IDXGIOutput5> output5;
-    if (SUCCEEDED(output.As(&output5)))
+    if (SUCCEEDED(m_output.As(&output5)))
     {
         DXGI_FORMAT formats[] = { DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM };
         hr = output5->DuplicateOutput1(m_device.Get(), 0, _countof(formats), formats, &m_dup);
@@ -101,8 +136,8 @@ bool Capture::Init(bool duplicate)
     if (!m_dup) // fallback for older systems
     {
         ComPtr<IDXGIOutput1> output1;
-        output.As(&output1);
-        hr = output1->DuplicateOutput(m_device.Get(), &m_dup);
+        if (SUCCEEDED(m_output.As(&output1)))
+            hr = output1->DuplicateOutput(m_device.Get(), &m_dup);
     }
     if (FAILED(hr) || !m_dup) { printf("[capture] DuplicateOutput failed 0x%08X\n", hr); return false; }
 
@@ -110,9 +145,23 @@ bool Capture::Init(bool duplicate)
     m_dup->GetDesc(&desc);
     m_width = desc.ModeDesc.Width;
     m_height = desc.ModeDesc.Height;
-    printf("[capture] ready: %dx%d, HDR %s, SDR white %.0f nits\n",
-        m_width, m_height, m_isHdr ? "on" : "off", m_sdrWhiteNits);
     return true;
+}
+
+bool Capture::Reduplicate()
+{
+    // HDR may have been switched on/off too
+    ComPtr<IDXGIOutput6> output6;
+    if (SUCCEEDED(m_output.As(&output6)))
+    {
+        DXGI_OUTPUT_DESC1 d1 = {};
+        output6->GetDesc1(&d1);
+        m_isHdr = d1.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    }
+    RefreshSdrWhite();
+    bool ok = Duplicate();
+    if (ok) printf("[capture] recording again: %dx%d, HDR %s\n", m_width, m_height, m_isHdr ? "on" : "off");
+    return ok;
 }
 
 void Capture::RefreshSdrWhite()
@@ -122,6 +171,7 @@ void Capture::RefreshSdrWhite()
 
 HRESULT Capture::AcquireFrame(ComPtr<ID3D11Texture2D>& frame, LONGLONG& qpcTime, UINT timeoutMs)
 {
+    if (!m_dup) return DXGI_ERROR_ACCESS_LOST;
     if (m_holdingFrame) ReleaseFrame();
 
     DXGI_OUTDUPL_FRAME_INFO info;
@@ -140,5 +190,6 @@ HRESULT Capture::AcquireFrame(ComPtr<ID3D11Texture2D>& frame, LONGLONG& qpcTime,
 
 void Capture::ReleaseFrame()
 {
-    if (m_holdingFrame) { m_dup->ReleaseFrame(); m_holdingFrame = false; }
+    if (m_holdingFrame && m_dup) m_dup->ReleaseFrame();
+    m_holdingFrame = false;
 }

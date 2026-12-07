@@ -33,6 +33,7 @@ namespace Game_Clipping.Pages
             OnlyGamingSwitch.IsOn = ClipperState.Settings.OnlyWhileGaming;
             StartupSwitch.IsOn = StartupHelper.IsEnabled;
             AudioSwitch.IsOn = ClipperState.Settings.RecordAudio;
+            SelectByTag(AudioSourceBox, ClipperState.Settings.GameAudioOnly ? "game" : "all");
             MicSwitch.IsOn = ClipperState.Settings.MicEnabled;
             MicVolumeSlider.Value = ClipperState.Settings.MicVolume * 100;
             MicVolumeText.Text = $"{MicVolumeSlider.Value:0}%";
@@ -40,6 +41,7 @@ namespace Game_Clipping.Pages
             NotificationSwitch.IsOn = ClipperState.Settings.ShowNotification;
             UpdateMicRows();
             SelectByTag(CaptureBox, ClipperState.Settings.CaptureGameWindow ? "window" : "screen");
+            LoadMonitors();
             SelectByTag(QualityBox, ClipperState.Settings.BitrateKbps.ToString());
             SelectByTag(FpsBox, ClipperState.Settings.Fps.ToString());
             HotkeyText.Text = ClipperState.HotkeyText;
@@ -79,12 +81,43 @@ namespace Game_Clipping.Pages
         {
             if (loading || CaptureBox.SelectedItem is not ComboBoxItem item) return;
             ClipperState.SetCaptureGameWindow((string)item.Tag == "window");
+            UpdateMonitorRow();
+        }
+
+        // ---------- Which monitor (full screen only) ----------
+        private void LoadMonitors()
+        {
+            MonitorBox.Items.Clear();
+            MonitorBox.Items.Add(new ComboBoxItem { Content = "Follow the game", Tag = "" });
+            foreach (var m in Monitors.List())
+                MonitorBox.Items.Add(new ComboBoxItem { Content = m.Label, Tag = m.DeviceName });
+
+            string saved = ClipperState.Settings.CaptureMonitor;
+            if (saved != "" && Monitors.Find(saved) == IntPtr.Zero)   // saved monitor is unplugged
+                MonitorBox.Items.Add(new ComboBoxItem { Content = "Unplugged monitor (follows the game)", Tag = saved });
+            SelectByTag(MonitorBox, saved);
+            UpdateMonitorRow();
+        }
+
+        private void UpdateMonitorRow() =>
+            MonitorRow.Visibility = ClipperState.Settings.CaptureGameWindow ? Visibility.Collapsed : Visibility.Visible;
+
+        private void MonitorBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (loading || MonitorBox.SelectedItem is not ComboBoxItem item) return;
+            ClipperState.SetCaptureMonitor((string)item.Tag);
         }
 
         private void AudioSwitch_Toggled(object sender, RoutedEventArgs e)
         {
             UpdateMicRows();
             if (!loading) ClipperState.SetRecordAudio(AudioSwitch.IsOn);
+        }
+
+        private void AudioSource_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (loading || AudioSourceBox.SelectedItem is not ComboBoxItem item) return;
+            ClipperState.SetGameAudioOnly((string)item.Tag == "game");
         }
 
         // ---------- Microphone ----------
@@ -118,6 +151,7 @@ namespace Game_Clipping.Pages
         {
             // The mic is mixed into the game audio, so it needs audio recording on
             MicSwitch.IsEnabled = AudioSwitch.IsOn;
+            AudioSourceRow.Visibility = AudioSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
             bool on = AudioSwitch.IsOn && MicSwitch.IsOn;
             MicDeviceRow.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             MicVolumeRow.Visibility = on ? Visibility.Visible : Visibility.Collapsed;

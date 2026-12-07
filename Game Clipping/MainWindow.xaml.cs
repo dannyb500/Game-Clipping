@@ -27,6 +27,7 @@ namespace Game_Clipping
         private readonly GameDetector detector = new();
         private bool detecting;        // a detection pass is already running
         private bool engineRunning;
+        private IntPtr capturedWindow;  // the game window the engine was given at its last start
         private readonly TrayIcon tray;
         private bool quitting;         // true when really exiting (not just hiding to the tray)
 
@@ -187,7 +188,11 @@ namespace Game_Clipping
             try
             {
                 var custom = ClipperState.Settings.CustomGames.ToArray();
-                var game = await Task.Run(() => detector.Detect(custom)); // off the UI thread
+                var (game, bestWindow) = await Task.Run(() =>
+                {
+                    var g = detector.Detect(custom);   // off the UI thread
+                    return (g, g != null ? GameDetector.FindBestWindow(g.ProcessId) : IntPtr.Zero);
+                });
                 string? name = game?.Name;
 
                 if (name != ClipperState.CurrentGame)
@@ -197,8 +202,22 @@ namespace Game_Clipping
                     ClipperState.SetCurrentGame(name, game?.ProcessId);
                     ApplyEngineState();
 
-                    // Already recording the whole screen (Only-while-gaming off)? Switch to the game's window
-                    if (wasRunning && engineRunning && ClipperState.Settings.CaptureGameWindow) RestartEngine();
+                    // Already recording without a game (Only-while-gaming off)? Switch to the game
+                    if (wasRunning && engineRunning) RestartEngine();
+                }
+                else if (game != null && game.ProcessId != ClipperState.CurrentGameProcessId)
+                {
+                    // Same game, new process (e.g. its launcher handed over to the game itself)
+                    Log($"{name} restarted as a new process, following it");
+                    ClipperState.SetCurrentGame(name, game.ProcessId);
+                    RestartEngine();
+                }
+                else if (engineRunning && bestWindow != IntPtr.Zero && bestWindow != capturedWindow
+                         && GameDetector.WindowArea(bestWindow) > GameDetector.WindowArea(capturedWindow))
+                {
+                    // A bigger window appeared (splash screen -> the real game window)
+                    Log("Game window changed, switching to it");
+                    RestartEngine();
                 }
             }
             finally
@@ -228,20 +247,26 @@ namespace Game_Clipping
             UpdateStatus();
         }
 
-        private static void ConfigureEngine()
+        private void ConfigureEngine()
         {
             var st = ClipperState.Settings;
             ClipEngine.Engine_Configure(st.Fps, st.BitrateKbps, st.RecordAudio ? 1 : 0);
             ClipEngine.Engine_ConfigureMic(st.RecordAudio && st.MicEnabled ? 1 : 0, st.MicDeviceId, (float)st.MicVolume);
 
-            // Record the game's window, or the whole monitor
-            IntPtr target = IntPtr.Zero;
-            if (st.CaptureGameWindow && ClipperState.CurrentGameProcessId is int pid)
-            {
-                try { target = Process.GetProcessById(pid).MainWindowHandle; } catch { /* game just closed */ }
-            }
-            ClipEngine.Engine_SetCaptureWindow(target);
-            Log(target != IntPtr.Zero ? "Capture: game window" : "Capture: whole screen");
+            // The game's real window: picks the monitor, and is what "Game window" mode records
+            int? pid = ClipperState.CurrentGameProcessId;
+            capturedWindow = pid is int p ? GameDetector.FindBestWindow(p) : IntPtr.Zero;
+            ClipEngine.Engine_SetCaptureTarget(capturedWindow, st.CaptureGameWindow ? 1 : 0);
+            IntPtr chosenMonitor = st.CaptureGameWindow ? IntPtr.Zero : Monitors.Find(st.CaptureMonitor);
+            ClipEngine.Engine_SetCaptureMonitor(chosenMonitor);
+
+            // Only the game's sound, or everything you hear
+            ClipEngine.Engine_ConfigureAudioSource(st.GameAudioOnly && pid != null ? 1 : 0, (uint)(pid ?? 0));
+
+            Log(chosenMonitor != IntPtr.Zero ? $"Capture: {st.CaptureMonitor}"
+                : capturedWindow == IntPtr.Zero ? "Capture: main monitor (no game window)"
+                : st.CaptureGameWindow ? "Capture: game window" : "Capture: the game's monitor");
+            Log(st.GameAudioOnly && pid != null ? "Audio: game only" : "Audio: everything you hear");
         }
 
         // A setting the engine reads at start changed: restart it (this clears the buffer)

@@ -116,6 +116,46 @@ namespace Game_Clipping
             return Path.GetFileNameWithoutExtension(path);
         }
 
+        // ---------- The game's real window ----------
+        // Games often show a splash screen or launcher window first. The biggest visible,
+        // normal window of the process is almost always the actual game.
+        public static IntPtr FindBestWindow(int processId)
+        {
+            IntPtr best = IntPtr.Zero;
+            long bestArea = 0;
+            EnumWindows((hwnd, _) =>
+            {
+                GetWindowThreadProcessId(hwnd, out uint pid);
+                if (pid != processId || !IsWindowVisible(hwnd)) return true;
+                if (GetWindow(hwnd, GW_OWNER) != IntPtr.Zero) return true;                 // dialogs, popups
+                if ((GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return true; // overlays, tool windows
+                if (!GetWindowRect(hwnd, out RECT r)) return true;
+                long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+                if (r.Right - r.Left < 200 || r.Bottom - r.Top < 150) return true;          // tiny helper windows
+                if (area > bestArea) { bestArea = area; best = hwnd; }
+                return true;
+            }, IntPtr.Zero);
+            return best;
+        }
+
+        public static long WindowArea(IntPtr hwnd) =>
+            hwnd != IntPtr.Zero && IsWindow(hwnd) && GetWindowRect(hwnd, out RECT r)
+                ? (long)(r.Right - r.Left) * (r.Bottom - r.Top) : 0;
+
+        private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+        [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
+        private const uint GW_OWNER = 4;
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TOOLWINDOW = 0x80;
+
+        [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+        [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr hwnd, int index);
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+
         // ---------- Windows API: a process's .exe path (works without admin rights) ----------
         private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 

@@ -11,9 +11,11 @@ namespace Game_Clipping
     {
         public int ClipSeconds { get; set; } = 30;
         public bool CaptureGameWindow { get; set; } = true;        // true = only the game's window, false = whole screen
+        public string CaptureMonitor { get; set; } = "";            // full screen: e.g. "\\.\DISPLAY2", "" = the monitor the game is on
         public int Fps { get; set; } = 60;
         public int BitrateKbps { get; set; } = 20000;               // video quality
         public bool RecordAudio { get; set; } = true;
+        public bool GameAudioOnly { get; set; } = true;             // only the game's sound (Discord, music left out)
         public bool MicEnabled { get; set; } = false;
         public string MicDeviceId { get; set; } = "";               // "" = Windows' default microphone
         public double MicVolume { get; set; } = 1.0;                // 0 – 2 (100% = 1)

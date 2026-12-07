@@ -58,6 +58,13 @@ namespace Game_Clipping
             EngineSettingsChanged?.Invoke();
         }
 
+        public static void SetCaptureMonitor(string deviceName)
+        {
+            Settings.CaptureMonitor = deviceName;
+            Settings.Save();
+            EngineSettingsChanged?.Invoke();
+        }
+
         public static void SetCaptureGameWindow(bool gameWindowOnly)
         {
             Settings.CaptureGameWindow = gameWindowOnly;
@@ -70,6 +77,13 @@ namespace Game_Clipping
             Settings.MicEnabled = enabled;
             Settings.MicDeviceId = deviceId;
             Settings.MicVolume = volume;
+            Settings.Save();
+            EngineSettingsChanged?.Invoke();
+        }
+
+        public static void SetGameAudioOnly(bool gameOnly)
+        {
+            Settings.GameAudioOnly = gameOnly;
             Settings.Save();
             EngineSettingsChanged?.Invoke();
         }
