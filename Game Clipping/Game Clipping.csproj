@@ -47,7 +47,13 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <!-- Only the Windows App SDK parts this app uses. The all-in-one "Microsoft.WindowsAppSDK" package
+         also ships AI, machine learning, Search and Widgets (onnxruntime, DirectML...), which made the
+         published folder much bigger. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Engine\" />
@@ -67,9 +73,13 @@
   <PropertyGroup>
 	  <WindowsPackageType>None</WindowsPackageType>
 	  <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
-	  <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
+	  <!-- ReadyToRun makes startup a little faster but the files much bigger: off -->
+	  <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">False</PublishReadyToRun>
+	  <!-- English only (no extra .NET language files) -->
+	  <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 	  <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
-	  <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">True</PublishTrimmed>
+	  <!-- Trimming removes code WinUI's XAML needs at runtime, so the published app crashed. Kept off. -->
+	  <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">False</PublishTrimmed>
 
 	  <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
 	  <SelfContained>true</SelfContained>
@@ -78,4 +88,21 @@
 	  <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
 	  <EnableMsixTooling>true</EnableMsixTooling>
   </PropertyGroup>
+
+  <!-- Publishing: leave out the ~80 language folders of Windows App SDK text (keeps English) -->
+  <Target Name="DropExtraLanguages" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+        Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '^[a-zA-Z]{2,3}-[^\\/]+[\\/]')) and !$([System.String]::new('%(ResolvedFileToPublish.RelativePath)').ToLower().StartsWith('en-'))" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Folder publish: also make a ready-to-upload zip next to the folder (e.g. for GitHub Releases) -->
+  <Target Name="ZipPublishFolder" AfterTargets="Publish" Condition="'$(PublishSingleFile)' != 'true'">
+    <PropertyGroup>
+      <_ZipPath>$([System.IO.Path]::GetFullPath('$(PublishDir)..\GameClipping-win-x64.zip'))</_ZipPath>
+    </PropertyGroup>
+    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(_ZipPath)" Overwrite="true" />
+    <Message Importance="high" Text="Zip for GitHub: $(_ZipPath)" />
+  </Target>
 </Project>

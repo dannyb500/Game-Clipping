@@ -314,10 +314,10 @@ namespace Game_Clipping.Pages
             if (Selected != null) ClipperState.OpenInEditor(Selected.FilePath);
         }
 
-        private void Share_Click(object sender, RoutedEventArgs e)
+        private async void Share_Click(object sender, RoutedEventArgs e)
         {
-            // Placeholder: for now, Share selects the file in Explorer so it can be dragged anywhere
-            ShowInFolder_Click(sender, e);
+            // Pick a file size, compress to fit, and copy it ready to paste into Discord
+            if (Selected != null) await Sharing.ShareDialog.ShowAsync(XamlRoot, Selected);
         }
 
         private async void Delete_Click(object sender, RoutedEventArgs e)
