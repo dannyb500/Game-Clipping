@@ -5,70 +5,143 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Game Clipping">
 
-    <!-- Windows 11 "Mica" background -->
+    <!-- Frosted glass background: a blurred view of what's behind the window.
+         To go back to Mica, swap DesktopAcrylicBackdrop for MicaBackdrop. -->
     <Window.SystemBackdrop>
-        <MicaBackdrop />
+        <DesktopAcrylicBackdrop />
     </Window.SystemBackdrop>
 
     <Window.Content>
         <Grid>
-            <Grid.Resources>
-                <!-- One rail button: icon with a small label underneath -->
-                <Style x:Key="RailItem" TargetType="ListViewItem">
-                    <Setter Property="MinWidth" Value="0" />
-                    <Setter Property="Width" Value="64" />
-                    <Setter Property="Height" Value="56" />
-                    <Setter Property="Padding" Value="0" />
-                    <Setter Property="Margin" Value="0,2" />
-                    <Setter Property="HorizontalContentAlignment" Value="Center" />
-                    <Setter Property="VerticalContentAlignment" Value="Center" />
-                </Style>
-            </Grid.Resources>
+            <!-- A soft dark blue-to-purple tint laid over the Mica background.
+                 Raise or lower the first two digits (the alpha, 00-FF) to make it stronger or fainter. -->
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#2A1A2238" Offset="0" />     <!-- slate blue, top left -->
+                    <GradientStop Color="#1A1C1B2E" Offset="0.55" />  <!-- almost neutral -->
+                    <GradientStop Color="#2A251C33" Offset="1" />     <!-- muted purple, bottom right -->
+                </LinearGradientBrush>
+            </Grid.Background>
 
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="72" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="48" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-            <!-- Slim side rail (top items + Settings at the bottom) -->
-            <Grid Padding="4,4,4,8">
+            <!-- Our own title bar: app icon, name and the search box, on the Mica background -->
+            <Grid x:Name="AppTitleBar" Grid.ColumnSpan="2" Padding="16,0,0,0" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="140" />   <!-- room for the minimise / maximise / close buttons -->
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <!-- The app icon (rewind clock), drawn in XAML so it needs no image file -->
+                    <Border Width="18" Height="18" CornerRadius="5">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#1F2937" Offset="0" />
+                                <GradientStop Color="#4B5563" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Viewbox Width="13" Height="13">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M12,4 A8,8 0 1 0 20,12" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <Path Data="M12,12 L12,7.6 M12,12 L15.6,14.1" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <Ellipse Canvas.Left="16.8" Canvas.Top="2.3" Width="5.4" Height="5.4" Fill="#FF6B5B" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+                    <TextBlock Text="Game Clipping" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+                <AutoSuggestBox x:Name="TitleSearch" Grid.Column="1" Width="360" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                PlaceholderText="Search clips" QueryIcon="Find" TextChanged="TitleSearch_TextChanged" />
+            </Grid>
+
+            <!-- Slim side rail: icon buttons with labels, Settings at the bottom -->
+            <Grid Grid.Row="1" Padding="4,4,4,8">
+                <Grid.Resources>
+                    <!-- Hover / press colours for the rail only (pages keep the normal button look) -->
+                    <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
+                    <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
+                    <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                    <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="TextFillColorSecondaryBrush" />
+                    <Style x:Key="RailButton" TargetType="Button">
+                        <Setter Property="Width" Value="64" />
+                        <Setter Property="Height" Value="56" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Margin" Value="0,2" />
+                        <Setter Property="CornerRadius" Value="8" />
+                        <Setter Property="BorderThickness" Value="0" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                    </Style>
+                </Grid.Resources>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <ListView x:Name="TopNav" SelectionMode="Single" SelectionChanged="Nav_SelectionChanged"
-                          ItemContainerStyle="{StaticResource RailItem}">
-                    <ListViewItem Tag="Library" ToolTipService.ToolTip="Library">
-                        <StackPanel Spacing="4">
-                            <FontIcon Glyph="&#xE8F1;" FontSize="18" />
-                            <TextBlock Text="Library" FontSize="11" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </ListViewItem>
-                    <ListViewItem Tag="Editor" ToolTipService.ToolTip="Editor">
-                        <StackPanel Spacing="4">
-                            <FontIcon Glyph="&#xE8C6;" FontSize="18" />
-                            <TextBlock Text="Editor" FontSize="11" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </ListViewItem>
-                </ListView>
-
-                <ListView x:Name="BottomNav" Grid.Row="1" SelectionMode="Single" SelectionChanged="Nav_SelectionChanged"
-                          ItemContainerStyle="{StaticResource RailItem}">
-                    <ListViewItem Tag="Settings" ToolTipService.ToolTip="Settings">
-                        <StackPanel Spacing="4">
-                            <FontIcon Glyph="&#xE713;" FontSize="18" />
-                            <TextBlock Text="Settings" FontSize="11" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </ListViewItem>
-                </ListView>
+                <StackPanel HorizontalAlignment="Center">
+                    <Button x:Name="NavLibrary" Tag="Library" Style="{StaticResource RailButton}" Click="Nav_Click" ToolTipService.ToolTip="Library">
+                        <Grid>
+                            <!-- Small accent bar on the left of the selected tab -->
+                            <Rectangle x:Name="NavLibraryPill" Width="3" Height="18" RadiusX="1.5" RadiusY="1.5" HorizontalAlignment="Left"
+                                       Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                            <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE8F1;" FontSize="18" />
+                                <TextBlock Text="Library" FontSize="11" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="NavEditor" Tag="Editor" Style="{StaticResource RailButton}" Click="Nav_Click" ToolTipService.ToolTip="Editor">
+                        <Grid>
+                            <!-- Small accent bar on the left of the selected tab -->
+                            <Rectangle x:Name="NavEditorPill" Width="3" Height="18" RadiusX="1.5" RadiusY="1.5" HorizontalAlignment="Left"
+                                       Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                            <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE8C6;" FontSize="18" />
+                                <TextBlock Text="Editor" FontSize="11" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+                <StackPanel Grid.Row="1" HorizontalAlignment="Center">
+                    <Button x:Name="NavSettings" Tag="Settings" Style="{StaticResource RailButton}" Click="Nav_Click" ToolTipService.ToolTip="Settings">
+                        <Grid>
+                            <!-- Small accent bar on the left of the selected tab -->
+                            <Rectangle x:Name="NavSettingsPill" Width="3" Height="18" RadiusX="1.5" RadiusY="1.5" HorizontalAlignment="Left"
+                                       Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                            <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE713;" FontSize="18" />
+                                <TextBlock Text="Settings" FontSize="11" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                </StackPanel>
             </Grid>
 
             <!-- Page area, with the slightly lighter rounded panel Windows 11 apps use -->
-            <Border Grid.Column="1" CornerRadius="8,0,0,0" BorderThickness="1,1,0,0"
+            <Border Grid.Row="1" Grid.Column="1" CornerRadius="8,0,0,0" BorderThickness="1,1,0,0"
                     Background="{ThemeResource LayerFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                <Frame x:Name="ContentFrame" />
+                <Frame x:Name="ContentFrame">
+                    <!-- Pages fade and slide in when you switch tabs -->
+                    <Frame.ContentTransitions>
+                        <TransitionCollection>
+                            <NavigationThemeTransition>
+                                <NavigationThemeTransition.DefaultNavigationTransitionInfo>
+                                    <EntranceNavigationTransitionInfo />
+                                </NavigationThemeTransition.DefaultNavigationTransitionInfo>
+                            </NavigationThemeTransition>
+                        </TransitionCollection>
+                    </Frame.ContentTransitions>
+                </Frame>
             </Border>
         </Grid>
     </Window.Content>

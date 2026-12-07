@@ -155,6 +155,8 @@ namespace Game_Clipping.Pages
             bool on = AudioSwitch.IsOn && MicSwitch.IsOn;
             MicDeviceRow.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             MicVolumeRow.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            MicExpander.IsEnabled = AudioSwitch.IsOn;
+            if (!loading) MicExpander.IsExpanded = on;   // opens when the mic is turned on
         }
 
         private void Mic_Changed(object sender, RoutedEventArgs e)

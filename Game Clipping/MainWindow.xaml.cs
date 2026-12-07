@@ -35,6 +35,7 @@ namespace Game_Clipping
         {
             InitializeComponent();
             AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 800));
+            SetUpTitleBar();
             ClipperState.WindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
             // Tray icon by the clock
@@ -67,7 +68,7 @@ namespace Game_Clipping
             Log("Console ready");
 
             // Start on the Library page
-            TopNav.SelectedIndex = 0;
+            NavigateTo("Library");
 
             // Windows notifications ("Clip saved" with Open / Trim buttons).
             // Subscribe BEFORE Register, as the Windows App SDK requires.
@@ -114,7 +115,14 @@ namespace Game_Clipping
             ClipperState.GameSettingsChanged += () => { ApplyEngineState(); OnTick(timer, null!); };
 
             // Library's Trim button → switch to the Editor tab
-            ClipperState.OpenEditorRequested += () => TopNav.SelectedIndex = 1;
+            ClipperState.OpenEditorRequested += () => NavigateTo("Editor");
+            ClipperState.OpenSettingsRequested += () => NavigateTo("Settings");
+
+            // Clear filters (in the Library) empties the search box too
+            ClipperState.SearchChanged += () =>
+            {
+                if (TitleSearch.Text != ClipperState.SearchText) TitleSearch.Text = ClipperState.SearchText;
+            };
 
             // Settings changed the clip length → restart the engine with the new buffer size
             ClipperState.ClipLengthChanged += RestartEngine;
@@ -157,17 +165,78 @@ namespace Game_Clipping
                 .BuildNotification());
         }
 
-        // ---------- Navigation ----------
-        private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        // ---------- Title bar ----------
+        private void SetUpTitleBar()
         {
-            var list = (ListView)sender;
-            if (list.SelectedItem is not ListViewItem item) return; // the other list being cleared
+            ExtendsContentIntoTitleBar = true;          // our XAML draws the title bar
+            SetTitleBar(AppTitleBar);                   // drag the window by it
+            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;   // 48 px caption buttons
+            AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+            AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
 
-            // Only one rail item is highlighted at a time across both lists
-            if (list == TopNav) BottomNav.SelectedItem = null;
-            else TopNav.SelectedItem = null;
+            // Window + taskbar icon: the one built into the .exe (Assets\AppIcon.ico)
+            string? exe = Environment.ProcessPath;
+            if (exe != null && ExtractIconExW(exe, 0, out IntPtr large, IntPtr.Zero, 1) > 0 && large != IntPtr.Zero)
+                AppWindow.SetIcon(Microsoft.UI.Win32Interop.GetIconIdFromIcon(large));
 
-            switch (item.Tag as string)
+            // The search box sits in the title bar, so tell Windows clicks there are for it, not for dragging
+            TitleSearch.SizeChanged += (s, e) => UpdateTitleBarRegions();
+            AppTitleBar.SizeChanged += (s, e) => UpdateTitleBarRegions();
+        }
+
+        private void UpdateTitleBarRegions()
+        {
+            if (TitleSearch.XamlRoot == null) return;
+            var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+            if (TitleSearch.Visibility != Visibility.Visible)
+            {
+                source.ClearRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough);
+                return;
+            }
+            double scale = TitleSearch.XamlRoot.RasterizationScale;
+            var box = TitleSearch.TransformToVisual(null).TransformBounds(
+                new Windows.Foundation.Rect(0, 0, TitleSearch.ActualWidth, TitleSearch.ActualHeight));
+            source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, new[]
+            {
+                new Windows.Graphics.RectInt32((int)(box.X * scale), (int)(box.Y * scale),
+                                               (int)(box.Width * scale), (int)(box.Height * scale))
+            });
+        }
+
+        private void TitleSearch_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+        {
+            if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput || sender.Text.Length == 0)
+                ClipperState.SetSearch(sender.Text);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint ExtractIconExW(string file, int index, out IntPtr large, IntPtr small, uint count);
+
+        // ---------- Navigation ----------
+        private string currentPage = "";
+
+        private void Nav_Click(object sender, RoutedEventArgs e) => NavigateTo((string)((Button)sender).Tag);
+
+        private void NavigateTo(string page)
+        {
+            if (page == currentPage) return;
+            currentPage = page;
+
+            // Highlight the chosen tab: soft background + accent bar
+            foreach (var (button, pill, tag) in new[] { (NavLibrary, NavLibraryPill, "Library"), (NavEditor, NavEditorPill, "Editor"), (NavSettings, NavSettingsPill, "Settings") })
+            {
+                bool on = tag == page;
+                button.Background = on
+                    ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"]
+                    : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                pill.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            // The search box only makes sense on the Library
+            TitleSearch.Visibility = page == "Library" ? Visibility.Visible : Visibility.Collapsed;
+            UpdateTitleBarRegions();
+
+            switch (page)
             {
                 case "Library":  ContentFrame.Navigate(typeof(LibraryPage)); break;
                 case "Editor":   ContentFrame.Navigate(typeof(EditorPage)); break;

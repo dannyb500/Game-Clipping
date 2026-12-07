@@ -20,28 +20,32 @@
             <RowDefinition Height="*" />     <!-- grid + details -->
         </Grid.RowDefinitions>
 
-        <!-- Header -->
-        <Grid>
+        <!-- Header: title, then a small recording status line (search is in the title bar) -->
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <TextBlock Text="Clips" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" />
-            <AutoSuggestBox x:Name="Search" Width="240" HorizontalAlignment="Right"
-                            PlaceholderText="Search clips" QueryIcon="Find" TextChanged="Search_TextChanged" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,6,0,0">
+                <Ellipse x:Name="RecDot" Width="8" Height="8" Fill="#FF6B5B" VerticalAlignment="Center" />
+                <TextBlock x:Name="BufferText" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <Button Grid.Column="2" Click="OpenFolder_Click" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE838;" FontSize="14" />
+                    <TextBlock Text="Open folder" />
+                </StackPanel>
+            </Button>
         </Grid>
 
-        <!-- Replay buffer status -->
-        <InfoBar x:Name="BufferBar" Grid.Row="1" IsOpen="True" IsClosable="False"
-                 Severity="Informational" Title="Recording" Message="Starting…">
-            <InfoBar.ActionButton>
-                <Button Content="Open folder" Click="OpenFolder_Click" />
-            </InfoBar.ActionButton>
-        </InfoBar>
-
         <!-- Game chips: one tap to show one game -->
-        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
+        <ScrollViewer x:Name="ChipScroll" Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
             <StackPanel x:Name="ChipPanel" Orientation="Horizontal" Spacing="8" />
         </ScrollViewer>
 
         <!-- Other filters + sort -->
-        <Grid Grid.Row="3" ColumnSpacing="8">
+        <Grid x:Name="FilterRow" Grid.Row="3" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -84,7 +88,7 @@
         </Grid>
 
         <!-- Summary -->
-        <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="12">
+        <StackPanel x:Name="SummaryRow" Grid.Row="4" Orientation="Horizontal" Spacing="12">
             <TextBlock x:Name="SummaryText" FontSize="13" VerticalAlignment="Center"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <HyperlinkButton x:Name="ClearFilters" Content="Clear filters" Padding="0" FontSize="13"
@@ -92,7 +96,7 @@
         </StackPanel>
 
         <!-- Grid of clips (one section per game) + details pane -->
-        <Grid Grid.Row="5" ColumnSpacing="20">
+        <Grid x:Name="ContentRow" Grid.Row="5" ColumnSpacing="20">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="300" />
@@ -103,7 +107,7 @@
 
                 <!-- Section heading: game name, count and size, then a line across -->
                 <GridView.GroupStyle>
-                    <GroupStyle HidesIfEmpty="True">
+                    <GroupStyle HidesIfEmpty="False">
                         <GroupStyle.HeaderContainerStyle>
                             <Style TargetType="GridViewHeaderItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -118,14 +122,22 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="&#xE7FC;" FontSize="16" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="1" Text="{x:Bind Game}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="2" Text="{x:Bind Summary}" FontSize="12" VerticalAlignment="Center"
+                                    <!-- Click the name to fold or unfold this game's clips -->
+                                    <Button Tag="{x:Bind Game}" Click="GroupHeader_Click" Padding="4,4,8,4"
+                                            Background="Transparent" BorderThickness="0"
+                                            ToolTipService.ToolTip="Show or hide these clips">
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <FontIcon Glyph="{x:Bind Chevron}" FontSize="12" VerticalAlignment="Center"
+                                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <FontIcon Glyph="&#xE7FC;" FontSize="16" VerticalAlignment="Center" />
+                                            <TextBlock Text="{x:Bind Game}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Summary}" FontSize="12" VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <Rectangle Grid.Column="3" Height="1" VerticalAlignment="Center"
+                                    <Rectangle Grid.Column="2" Height="1" VerticalAlignment="Center"
                                                Fill="{ThemeResource CardStrokeColorDefaultBrush}" />
                                 </Grid>
                             </DataTemplate>
@@ -135,21 +147,60 @@
 
                 <GridView.ItemTemplate>
                     <DataTemplate x:DataType="models:ClipItem">
-                        <StackPanel Width="190" Spacing="8" Padding="0,0,0,8">
-                            <Grid Height="107" CornerRadius="6"
-                                  Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                                <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
-                                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6"
-                                        Padding="6,1" CornerRadius="3" Background="#B8000000">
-                                    <TextBlock Text="{x:Bind DurationText, Mode=OneWay}" FontSize="11" Foreground="White" />
-                                </Border>
-                            </Grid>
-                            <StackPanel Padding="4,0">
-                                <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{x:Bind DateText}" FontSize="12"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Grid Width="206" PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited"
+                              Padding="8" CornerRadius="8" BorderThickness="1"
+                              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                            <!-- Hover: rises slightly with a soft shadow -->
+                            <Grid.TranslationTransition>
+                                <Vector3Transition Duration="0:0:0.15" />
+                            </Grid.TranslationTransition>
+                            <Grid.Shadow>
+                                <ThemeShadow />
+                            </Grid.Shadow>
+
+                            <StackPanel Spacing="10">
+                                <Grid Height="107" CornerRadius="6"
+                                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+
+                                    <!-- Length, top left -->
+                                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6"
+                                            Padding="7,1,7,2" CornerRadius="10" Background="#99000000">
+                                        <TextBlock Text="{x:Bind DurationText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                    </Border>
+
+                                    <!-- "Edited", top right -->
+                                    <Border Visibility="{x:Bind EditedVisibility}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
+                                            Padding="7,1,7,2" CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}">
+                                        <TextBlock Text="Edited" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                    </Border>
+
+                                    <!-- Play / Trim, fades in on hover -->
+                                    <Grid x:Name="HoverOverlay" Opacity="0" Background="#59000000">
+                                        <Grid.OpacityTransition>
+                                            <ScalarTransition Duration="0:0:0.15" />
+                                        </Grid.OpacityTransition>
+                                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Button Tag="{x:Bind FilePath}" Click="Play_Click" Width="40" Height="40" CornerRadius="20" Padding="0"
+                                                    Background="#EBFFFFFF" BorderThickness="0" ToolTipService.ToolTip="Play">
+                                                <FontIcon Glyph="&#xF5B0;" FontSize="14" Foreground="#1A1A1A" />
+                                            </Button>
+                                            <Button Tag="{x:Bind FilePath}" Click="TrimClip_Click" Width="40" Height="40" CornerRadius="20" Padding="0"
+                                                    Background="#99000000" BorderThickness="0" ToolTipService.ToolTip="Trim">
+                                                <FontIcon Glyph="&#xE8C6;" FontSize="14" Foreground="White" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                                <StackPanel Padding="4,0,4,2">
+                                    <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind DateText}" FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
                             </StackPanel>
-                        </StackPanel>
+                        </Grid>
                     </DataTemplate>
                 </GridView.ItemTemplate>
             </GridView>
@@ -209,5 +260,32 @@
                 </Grid>
             </Border>
         </Grid>
+
+        <!-- No clips at all yet -->
+        <StackPanel x:Name="EmptyLibrary" Grid.Row="1" Grid.RowSpan="5" Visibility="Collapsed" Spacing="18"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+            <Border Width="96" Height="96" CornerRadius="24" HorizontalAlignment="Center" BorderThickness="1"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                <FontIcon Glyph="&#xE8B2;" FontSize="40" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            </Border>
+            <StackPanel Spacing="8">
+                <TextBlock Text="No clips yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                <TextBlock x:Name="EmptyHint" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                <TextBlock Text="Save a clip with" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel x:Name="EmptyKeys" Orientation="Horizontal" Spacing="6" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
+                <Button Click="ChangeHotkey_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE765;" FontSize="14" /><TextBlock Text="Change hotkey" /></StackPanel>
+                </Button>
+                <Button Click="OpenFolder_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE838;" FontSize="14" /><TextBlock Text="Open clip folder" /></StackPanel>
+                </Button>
+            </StackPanel>
+        </StackPanel>
     </Grid>
 </Page>

@@ -20,6 +20,7 @@ namespace Game_Clipping.Pages
         private string selectedGame = AllGames;              // the chosen chip
         private const string AllGames = "All games";
         private bool ready;                                  // ignore filter events while the page builds itself
+        private static readonly HashSet<string> collapsed = new();   // folded game sections (kept while the app runs)
 
         private CollectionViewSource Groups => (CollectionViewSource)Resources["GroupedClips"];
 
@@ -34,6 +35,7 @@ namespace Game_Clipping.Pages
         {
             ClipperState.ClipsChanged += OnClipsChanged;
             ClipperState.StatusChanged += OnStatusChanged;
+            ClipperState.SearchChanged += OnSearchChanged;
             OnStatusChanged();
             ready = true;
             await LoadClipsAsync();
@@ -43,10 +45,17 @@ namespace Game_Clipping.Pages
         {
             ClipperState.ClipsChanged -= OnClipsChanged;
             ClipperState.StatusChanged -= OnStatusChanged;
+            ClipperState.SearchChanged -= OnSearchChanged;
         }
 
         private void OnClipsChanged() => DispatcherQueue.TryEnqueue(async () => await LoadClipsAsync());
-        private void OnStatusChanged() => DispatcherQueue.TryEnqueue(() => BufferBar.Message = ClipperState.Status);
+        private void OnStatusChanged() => DispatcherQueue.TryEnqueue(() =>
+        {
+            BufferText.Text = ClipperState.Status;
+            RecDot.Opacity = ClipperState.Status.StartsWith("Replay buffer is on") ? 1 : 0.3;   // dim when not recording
+        });
+
+        private void OnSearchChanged() => DispatcherQueue.TryEnqueue(() => { if (ready) ApplyFilters(); });
 
         // ---------- Loading ----------
         private async Task LoadClipsAsync()
@@ -135,11 +144,6 @@ namespace Game_Clipping.Pages
             ApplyFilters();
         }
 
-        private void Search_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
-        {
-            if (ready) ApplyFilters();
-        }
-
         private bool Matches(ClipItem c)
         {
             if (selectedGame != AllGames && c.Game != selectedGame) return false;
@@ -163,7 +167,7 @@ namespace Game_Clipping.Pages
             if (TypeTag == "originals" && c.IsEdited) return false;
             if (TypeTag == "edited" && !c.IsEdited) return false;
 
-            string q = Search.Text.Trim();
+            string q = ClipperState.SearchText.Trim();
             if (q.Length > 0 && !c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                              && !c.Game.Contains(q, StringComparison.OrdinalIgnoreCase))
                 return false;
@@ -187,26 +191,32 @@ namespace Game_Clipping.Pages
             // One section per game, the most recently played game first
             var groups = shown.GroupBy(c => c.Game)
                               .OrderByDescending(g => g.Max(c => c.Created))
-                              .Select(g => new ClipGroup(g.Key, Sorted(g)))
+                              .Select(g => new ClipGroup(g.Key, Sorted(g), collapsed.Contains(g.Key)))
                               .ToList();
             Groups.Source = groups;
             ClipGrid.ItemsSource = Groups.View;
 
             // Summary + Clear filters
             bool filtered = selectedGame != AllGames || DateTag != "any" || LengthTag != "any"
-                            || TypeTag != "all" || Search.Text.Trim().Length > 0;
+                            || TypeTag != "all" || ClipperState.SearchText.Trim().Length > 0;
             SummaryText.Text = filtered
                 ? $"Showing {shown.Count} of {allClips.Count} clips"
                 : $"{allClips.Count} {(allClips.Count == 1 ? "clip" : "clips")}";
             ClearFilters.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
 
-            EmptyText.Text = allClips.Count == 0
-                ? "No clips yet. Open a game and press your save shortcut to keep what just happened."
-                : "No clips match these filters.";
-            EmptyText.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            // No clips at all: a welcome screen instead of empty filters
+            bool none = allClips.Count == 0;
+            var rows = none ? Visibility.Collapsed : Visibility.Visible;
+            ChipScroll.Visibility = FilterRow.Visibility = SummaryRow.Visibility = ContentRow.Visibility = rows;
+            EmptyLibrary.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+            if (none) FillEmptyScreen();
 
-            // Keep the same clip selected if it's still shown, else the first one
-            var keep = previous != null && shown.Contains(previous) ? previous : groups.FirstOrDefault()?.FirstOrDefault();
+            EmptyText.Text = "No clips match these filters.";
+            EmptyText.Visibility = !none && shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // Keep the same clip selected if it's still shown, else the first one in an open section
+            var keep = previous != null && groups.Any(g => g.Contains(previous)) ? previous
+                     : groups.SelectMany(g => g).FirstOrDefault();
             ClipGrid.SelectedItem = keep;
             SetSelected(keep);
         }
@@ -220,7 +230,7 @@ namespace Game_Clipping.Pages
             DateBox.SelectedIndex = 0;
             LengthBox.SelectedIndex = 0;
             TypeAll.IsChecked = true; TypeOriginals.IsChecked = false; TypeEdited.IsChecked = false;
-            Search.Text = "";
+            ClipperState.SetSearch("");   // (the title bar box follows)
             ready = true;
             ApplyFilters();
         }
@@ -235,6 +245,57 @@ namespace Game_Clipping.Pages
             DetailsPane.Visibility = clip == null ? Visibility.Collapsed : Visibility.Visible;
             Bindings.Update(); // refresh the {x:Bind Selected...} bindings
         }
+
+        // ---------- Folding a game's section ----------
+        private void GroupHeader_Click(object sender, RoutedEventArgs e)
+        {
+            string game = (string)((Button)sender).Tag;
+            if (!collapsed.Remove(game)) collapsed.Add(game);
+            ApplyFilters();
+        }
+
+        // ---------- Card hover: lift + show Play / Trim ----------
+        private void Card_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => SetHover((Grid)sender, true);
+        private void Card_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => SetHover((Grid)sender, false);
+
+        private static void SetHover(Grid card, bool on)
+        {
+            card.Translation = on ? new System.Numerics.Vector3(0, -3, 16) : System.Numerics.Vector3.Zero;   // z = shadow depth
+            if (card.FindName("HoverOverlay") is UIElement overlay) overlay.Opacity = on ? 1 : 0;
+        }
+
+        private void Play_Click(object sender, RoutedEventArgs e)
+        {
+            // Opens in the default video player
+            if (((Button)sender).Tag is string path && File.Exists(path))
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+
+        private void TrimClip_Click(object sender, RoutedEventArgs e)
+        {
+            if (((Button)sender).Tag is string path) ClipperState.OpenInEditor(path);
+        }
+
+        // ---------- "No clips yet" screen ----------
+        private void FillEmptyScreen()
+        {
+            EmptyHint.Text = $"Start a game and press the hotkey to save the last {ClipperState.Settings.ClipSeconds} seconds. Your clips will show up here.";
+            EmptyKeys.Children.Clear();
+            foreach (var key in ClipperState.HotkeyText.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                EmptyKeys.Children.Add(new Border
+                {
+                    Padding = new Thickness(10, 3, 10, 4),
+                    CornerRadius = new CornerRadius(6),
+                    BorderThickness = new Thickness(1, 1, 1, 3),   // thicker bottom: looks like a key
+                    Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+                    BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                    Child = new TextBlock { Text = key, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }
+                });
+            }
+        }
+
+        private void ChangeHotkey_Click(object sender, RoutedEventArgs e) => ClipperState.OpenSettings();
 
         // ---------- Buttons ----------
         private void OpenFolder_Click(object sender, RoutedEventArgs e)

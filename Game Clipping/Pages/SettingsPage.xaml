@@ -8,20 +8,30 @@
         <!-- Look of one Windows-11-style settings row -->
         <Style x:Key="SettingRow" TargetType="Grid">
             <Setter Property="MinHeight" Value="64" />
-            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="Padding" Value="18,8,16,8" />
             <Setter Property="ColumnSpacing" Value="16" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="CornerRadius" Value="8" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
         </Style>
+        <!-- Section heading above a group of cards -->
+        <Style x:Key="SectionHeader" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+            <Setter Property="Margin" Value="2,20,0,6" />
+        </Style>
+        <!-- A setting inside the microphone card (no card of its own) -->
+        <Style x:Key="SubRow" TargetType="Grid">
+            <Setter Property="MinHeight" Value="52" />
+            <Setter Property="Padding" Value="38,4,0,4" />
+            <Setter Property="ColumnSpacing" Value="16" />
+        </Style>
     </Page.Resources>
 
     <ScrollViewer>
-        <StackPanel Padding="32,24,32,32" Spacing="4" MaxWidth="900" HorizontalAlignment="Left">
+        <StackPanel Padding="32,24,32,32" Spacing="4" MaxWidth="860" HorizontalAlignment="Stretch">
             <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,16" />
 
-            <TextBlock Text="Recording" FontWeight="SemiBold" Margin="0,8,0,4" />
+            <TextBlock Text="Recording" Style="{StaticResource SectionHeader}" />
             <Grid Style="{StaticResource SettingRow}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
@@ -31,7 +41,7 @@
                     <TextBlock Text="Clip length" />
                     <TextBlock Text="How much of the replay buffer each clip keeps" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <ComboBox x:Name="LengthBox" Grid.Column="2" Width="160" VerticalAlignment="Center" SelectionChanged="LengthBox_SelectionChanged">
+                <ComboBox x:Name="LengthBox" Grid.Column="2" Width="220" VerticalAlignment="Center" SelectionChanged="LengthBox_SelectionChanged">
                     <ComboBoxItem Content="15 seconds" Tag="15" />
                     <ComboBoxItem Content="30 seconds" Tag="30" />
                     <ComboBoxItem Content="1 minute" Tag="60" />
@@ -47,7 +57,7 @@
                     <TextBlock Text="What to record" />
                     <TextBlock Text="Game window leaves out overlays and other windows. Full screen records a whole monitor" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <ComboBox x:Name="CaptureBox" Grid.Column="2" Width="180" VerticalAlignment="Center" SelectionChanged="CaptureBox_SelectionChanged">
+                <ComboBox x:Name="CaptureBox" Grid.Column="2" Width="220" VerticalAlignment="Center" SelectionChanged="CaptureBox_SelectionChanged">
                     <ComboBoxItem Content="Game window" Tag="window" />
                     <ComboBoxItem Content="Full screen" Tag="screen" />
                 </ComboBox>
@@ -61,7 +71,7 @@
                     <TextBlock Text="Which monitor" />
                     <TextBlock Text="Follow the game records the monitor the game is on" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <ComboBox x:Name="MonitorBox" Grid.Column="2" Width="240" VerticalAlignment="Center" SelectionChanged="MonitorBox_SelectionChanged" />
+                <ComboBox x:Name="MonitorBox" Grid.Column="2" Width="220" VerticalAlignment="Center" SelectionChanged="MonitorBox_SelectionChanged" />
             </Grid>
             <Grid Style="{StaticResource SettingRow}">
                 <Grid.ColumnDefinitions>
@@ -72,7 +82,7 @@
                     <TextBlock Text="Quality" />
                     <TextBlock Text="Higher bitrates look sharper in fast games but make bigger files" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <ComboBox x:Name="QualityBox" Grid.Column="2" Width="180" VerticalAlignment="Center" SelectionChanged="Video_SelectionChanged">
+                <ComboBox x:Name="QualityBox" Grid.Column="2" Width="220" VerticalAlignment="Center" SelectionChanged="Video_SelectionChanged">
                     <ComboBoxItem Content="Standard · 10 Mbps" Tag="10000" />
                     <ComboBoxItem Content="High · 20 Mbps" Tag="20000" />
                     <ComboBoxItem Content="Maximum · 40 Mbps" Tag="40000" />
@@ -87,13 +97,13 @@
                     <TextBlock Text="Frame rate" />
                     <TextBlock Text="60 fps is smoother; 30 fps makes smaller files" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <ComboBox x:Name="FpsBox" Grid.Column="2" Width="180" VerticalAlignment="Center" SelectionChanged="Video_SelectionChanged">
+                <ComboBox x:Name="FpsBox" Grid.Column="2" Width="220" VerticalAlignment="Center" SelectionChanged="Video_SelectionChanged">
                     <ComboBoxItem Content="30 fps" Tag="30" />
                     <ComboBoxItem Content="60 fps" Tag="60" />
                 </ComboBox>
             </Grid>
 
-            <TextBlock Text="Audio" FontWeight="SemiBold" Margin="0,16,0,4" />
+            <TextBlock Text="Audio" Style="{StaticResource SectionHeader}" />
             <Grid Style="{StaticResource SettingRow}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
@@ -114,50 +124,51 @@
                     <TextBlock Text="Which sound" />
                     <TextBlock Text="Only the game leaves out Discord, music and browser sound (Windows 10 2004 or newer)" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <ComboBox x:Name="AudioSourceBox" Grid.Column="2" Width="200" VerticalAlignment="Center" SelectionChanged="AudioSource_Changed">
+                <ComboBox x:Name="AudioSourceBox" Grid.Column="2" Width="220" VerticalAlignment="Center" SelectionChanged="AudioSource_Changed">
                     <ComboBoxItem Content="Only the game" Tag="game" />
                     <ComboBoxItem Content="Everything you hear" Tag="all" />
                 </ComboBox>
             </Grid>
 
-            <Grid Style="{StaticResource SettingRow}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <FontIcon Glyph="&#xE720;" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="Microphone" />
-                    <TextBlock Text="Mixed into the clip's audio. Uses any recording device Windows lists" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <!-- Microphone: switch in the header, device and volume fold out underneath -->
+            <Expander x:Name="MicExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                      Padding="16,0,16,4" MinHeight="64" CornerRadius="8">
+                <Expander.Header>
+                    <Grid ColumnSpacing="16" MinHeight="60" Padding="2,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE720;" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Microphone" />
+                            <TextBlock Text="Mixed into the clip on top of the game sound" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="MicSwitch" Grid.Column="2" OnContent="On" OffContent="Off" MinWidth="0" Toggled="Mic_Changed" />
+                    </Grid>
+                </Expander.Header>
+                <StackPanel>
+                    <Grid Style="{StaticResource SubRow}" x:Name="MicDeviceRow"
+                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Device" VerticalAlignment="Center" />
+                        <ComboBox x:Name="MicDeviceBox" Grid.Column="1" Width="220" VerticalAlignment="Center" SelectionChanged="MicDevice_Changed" />
+                    </Grid>
+                    <Grid Style="{StaticResource SubRow}" x:Name="MicVolumeRow">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Volume" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Width="220" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Slider x:Name="MicVolumeSlider" Width="172" Minimum="0" Maximum="200" StepFrequency="5" ValueChanged="MicVolume_Changed" />
+                            <TextBlock x:Name="MicVolumeText" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
-                <ToggleSwitch x:Name="MicSwitch" Grid.Column="2" OnContent="On" OffContent="Off" MinWidth="0" Toggled="Mic_Changed" />
-            </Grid>
-            <Grid Style="{StaticResource SettingRow}" x:Name="MicDeviceRow">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <FontIcon Glyph="&#xE7F5;" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="Microphone device" />
-                    <TextBlock Text="Pick the mic or your audio interface's input" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <ComboBox x:Name="MicDeviceBox" Grid.Column="2" Width="240" VerticalAlignment="Center" SelectionChanged="MicDevice_Changed" />
-            </Grid>
-            <Grid Style="{StaticResource SettingRow}" x:Name="MicVolumeRow">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <FontIcon Glyph="&#xE995;" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="Microphone volume" />
-                    <TextBlock Text="Compared with the game sound" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                    <Slider x:Name="MicVolumeSlider" Width="160" Minimum="0" Maximum="200" StepFrequency="5" ValueChanged="MicVolume_Changed" />
-                    <TextBlock x:Name="MicVolumeText" Width="40" VerticalAlignment="Center" />
-                </StackPanel>
-            </Grid>
+            </Expander>
 
-            <TextBlock Text="When a clip is saved" FontWeight="SemiBold" Margin="0,16,0,4" />
+            <TextBlock Text="When a clip is saved" Style="{StaticResource SectionHeader}" />
             <Grid Style="{StaticResource SettingRow}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
@@ -181,7 +192,7 @@
                 <ToggleSwitch x:Name="NotificationSwitch" Grid.Column="2" OnContent="On" OffContent="Off" MinWidth="0" Toggled="Notify_Toggled" />
             </Grid>
 
-            <TextBlock Text="Games" FontWeight="SemiBold" Margin="0,16,0,4" />
+            <TextBlock Text="Games" Style="{StaticResource SectionHeader}" />
             <Grid Style="{StaticResource SettingRow}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
@@ -229,7 +240,7 @@
                 </ItemsControl>
             </Grid>
 
-            <TextBlock Text="Saving" FontWeight="SemiBold" Margin="0,16,0,4" />
+            <TextBlock Text="Saving" Style="{StaticResource SectionHeader}" />
             <Grid Style="{StaticResource SettingRow}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
@@ -259,7 +270,7 @@
                 </StackPanel>
             </Grid>
 
-            <TextBlock Text="App" FontWeight="SemiBold" Margin="0,16,0,4" />
+            <TextBlock Text="App" Style="{StaticResource SectionHeader}" />
             <Grid Style="{StaticResource SettingRow}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />

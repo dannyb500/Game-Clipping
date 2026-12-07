@@ -133,6 +133,20 @@ namespace Game_Clipping
 
         public static void NotifyClipsChanged() => ClipsChanged?.Invoke();
 
+        // The search box in the title bar (the Library filters with it)
+        public static string SearchText { get; private set; } = "";
+        public static event Action? SearchChanged;
+        public static void SetSearch(string text)
+        {
+            if (text == SearchText) return;
+            SearchText = text;
+            SearchChanged?.Invoke();
+        }
+
+        // Library's empty screen › Change hotkey → switch to the Settings tab
+        public static event Action? OpenSettingsRequested;
+        public static void OpenSettings() => OpenSettingsRequested?.Invoke();
+
         public static void OpenInEditor(string path)
         {
             CurrentClip = path;

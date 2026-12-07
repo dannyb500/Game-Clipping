@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System;
@@ -33,10 +34,23 @@ namespace Game_Clipping.Models
         private string _qualityText = "";
         public string QualityText { get => _qualityText; private set { _qualityText = value; OnChanged(); } }
 
-        public string DateText =>
-            Created.Date == DateTime.Today ? $"Today, {Created:HH:mm}" :
-            Created.Date == DateTime.Today.AddDays(-1) ? $"Yesterday, {Created:HH:mm}" :
-            Created.ToString("ddd d MMM, HH:mm");
+        // "Just now", "12 minutes ago", "3 hours ago", "Yesterday, 22:10", "Friday", "Fri 4 Dec"
+        public string DateText
+        {
+            get
+            {
+                var ago = DateTime.Now - Created;
+                if (ago.TotalMinutes < 1) return "Just now";
+                if (ago.TotalMinutes < 60) return $"{(int)ago.TotalMinutes} {((int)ago.TotalMinutes == 1 ? "minute" : "minutes")} ago";
+                if (Created.Date == DateTime.Today) return $"{(int)ago.TotalHours} {((int)ago.TotalHours == 1 ? "hour" : "hours")} ago";
+                if (Created.Date == DateTime.Today.AddDays(-1)) return $"Yesterday, {Created:HH:mm}";
+                if (Created.Date > DateTime.Today.AddDays(-7)) return Created.ToString("dddd");
+                return Created.Year == DateTime.Today.Year ? Created.ToString("ddd d MMM") : Created.ToString("d MMM yyyy");
+            }
+        }
+
+        // The small "Edited" tag on the thumbnail
+        public Visibility EditedVisibility => IsEdited ? Visibility.Visible : Visibility.Collapsed;
 
         public ClipItem(string path)
         {
@@ -49,7 +63,7 @@ namespace Game_Clipping.Models
             {
                 Game = m.Groups[1].Value == "clip" ? "Desktop" : m.Groups[1].Value;
                 IsEdited = m.Groups[3].Value.Length > 0;
-                Title = IsEdited ? $"{Game} (edited)" : Game;
+                Title = Game;
             }
             else
             {
