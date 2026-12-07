@@ -5,22 +5,26 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:models="using:Game_Clipping.Models">
 
-    <Grid Padding="32,24,32,20" RowSpacing="16">
+    <Page.Resources>
+        <!-- Clips grouped by game; filled from code -->
+        <CollectionViewSource x:Key="GroupedClips" IsSourceGrouped="True" />
+    </Page.Resources>
+
+    <Grid Padding="24,20,24,20" RowSpacing="12">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />  <!-- title + search -->
+            <RowDefinition Height="Auto" />  <!-- buffer status -->
+            <RowDefinition Height="Auto" />  <!-- game chips -->
+            <RowDefinition Height="Auto" />  <!-- date / length / type / sort -->
+            <RowDefinition Height="Auto" />  <!-- "Showing x of y" -->
+            <RowDefinition Height="*" />     <!-- grid + details -->
         </Grid.RowDefinitions>
 
-        <!-- Header: title + search -->
+        <!-- Header -->
         <Grid>
             <TextBlock Text="Clips" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" />
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                <ComboBox x:Name="GameFilter" Width="180" SelectionChanged="GameFilter_SelectionChanged" />
-                <AutoSuggestBox x:Name="Search" Width="240"
-                                PlaceholderText="Search clips" QueryIcon="Find"
-                                TextChanged="Search_TextChanged" />
-            </StackPanel>
+            <AutoSuggestBox x:Name="Search" Width="240" HorizontalAlignment="Right"
+                            PlaceholderText="Search clips" QueryIcon="Find" TextChanged="Search_TextChanged" />
         </Grid>
 
         <!-- Replay buffer status -->
@@ -31,19 +35,108 @@
             </InfoBar.ActionButton>
         </InfoBar>
 
-        <!-- Grid of clips + details pane -->
-        <Grid Grid.Row="2" ColumnSpacing="20">
+        <!-- Game chips: one tap to show one game -->
+        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
+            <StackPanel x:Name="ChipPanel" Orientation="Horizontal" Spacing="8" />
+        </ScrollViewer>
+
+        <!-- Other filters + sort -->
+        <Grid Grid.Row="3" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <ComboBox x:Name="DateBox" Width="140" SelectionChanged="Filter_Changed" SelectedIndex="0">
+                <ComboBoxItem Content="Any time" Tag="any" />
+                <ComboBoxItem Content="Today" Tag="today" />
+                <ComboBoxItem Content="This week" Tag="week" />
+                <ComboBoxItem Content="This month" Tag="month" />
+            </ComboBox>
+
+            <ComboBox x:Name="LengthBox" Grid.Column="1" Width="150" SelectionChanged="Filter_Changed" SelectedIndex="0">
+                <ComboBoxItem Content="Any length" Tag="any" />
+                <ComboBoxItem Content="Under 30 s" Tag="short" />
+                <ComboBoxItem Content="30 s – 1 min" Tag="medium" />
+                <ComboBoxItem Content="Over 1 min" Tag="long" />
+            </ComboBox>
+
+            <!-- All / Originals / Edited -->
+            <Border Grid.Column="2" Padding="2" CornerRadius="6" BorderThickness="1"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                    <ToggleButton x:Name="TypeAll" Content="All" IsChecked="True" Click="Type_Click" Padding="12,4" BorderThickness="0" Background="Transparent" />
+                    <ToggleButton x:Name="TypeOriginals" Content="Originals" Click="Type_Click" Padding="12,4" BorderThickness="0" Background="Transparent" />
+                    <ToggleButton x:Name="TypeEdited" Content="Edited" Click="Type_Click" Padding="12,4" BorderThickness="0" Background="Transparent" />
+                </StackPanel>
+            </Border>
+
+            <ComboBox x:Name="SortBox" Grid.Column="4" Width="150" SelectionChanged="Filter_Changed" SelectedIndex="0">
+                <ComboBoxItem Content="Newest first" Tag="newest" />
+                <ComboBoxItem Content="Oldest first" Tag="oldest" />
+                <ComboBoxItem Content="Longest first" Tag="longest" />
+                <ComboBoxItem Content="Largest first" Tag="largest" />
+            </ComboBox>
+        </Grid>
+
+        <!-- Summary -->
+        <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="12">
+            <TextBlock x:Name="SummaryText" FontSize="13" VerticalAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <HyperlinkButton x:Name="ClearFilters" Content="Clear filters" Padding="0" FontSize="13"
+                             Visibility="Collapsed" Click="ClearFilters_Click" />
+        </StackPanel>
+
+        <!-- Grid of clips (one section per game) + details pane -->
+        <Grid Grid.Row="5" ColumnSpacing="20">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="300" />
             </Grid.ColumnDefinitions>
 
-            <GridView x:Name="ClipGrid" ItemsSource="{x:Bind VisibleClips}"
+            <GridView x:Name="ClipGrid"
                       SelectionMode="Single" SelectionChanged="ClipGrid_SelectionChanged">
+
+                <!-- Section heading: game name, count and size, then a line across -->
+                <GridView.GroupStyle>
+                    <GroupStyle HidesIfEmpty="True">
+                        <GroupStyle.HeaderContainerStyle>
+                            <Style TargetType="GridViewHeaderItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="0,8,12,4" />
+                                <Setter Property="Margin" Value="0" />
+                                <Setter Property="BorderThickness" Value="0" />
+                            </Style>
+                        </GroupStyle.HeaderContainerStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate x:DataType="models:ClipGroup">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE7FC;" FontSize="16" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Game}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Summary}" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Rectangle Grid.Column="3" Height="1" VerticalAlignment="Center"
+                                               Fill="{ThemeResource CardStrokeColorDefaultBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </GridView.GroupStyle>
+
                 <GridView.ItemTemplate>
                     <DataTemplate x:DataType="models:ClipItem">
-                        <StackPanel Width="200" Spacing="8" Padding="0,0,0,8">
-                            <Grid Height="112" CornerRadius="6"
+                        <StackPanel Width="190" Spacing="8" Padding="0,0,0,8">
+                            <Grid Height="107" CornerRadius="6"
                                   Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                                 <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
                                 <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6"
@@ -64,7 +157,7 @@
             <!-- Empty state -->
             <TextBlock x:Name="EmptyText" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"
                        TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="No clips here yet. Open a game and press Alt + F9 to save what just happened." TextWrapping="Wrap" MaxWidth="320" />
+                       TextWrapping="Wrap" MaxWidth="320" />
 
             <!-- Details pane -->
             <Border x:Name="DetailsPane" Grid.Column="1" Padding="16" CornerRadius="8" VerticalAlignment="Stretch"

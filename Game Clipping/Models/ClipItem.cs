@@ -18,8 +18,11 @@ namespace Game_Clipping.Models
         public string Name { get; }      // file name without .mp4
         public string Game { get; }      // from "<Game>_<yyyyMMdd>_<HHmmss>..." file names
         public string Title { get; }     // what the Library shows as the clip's name
+        public bool IsEdited { get; }   // saved from the Editor ("..._trim" etc.)
         public DateTime Created { get; }
+        public long SizeBytes { get; }
         public string SizeText { get; }
+        public double? DurationSeconds { get; private set; }   // known once details have loaded
 
         private ImageSource? _thumbnail;
         public ImageSource? Thumbnail { get => _thumbnail; private set { _thumbnail = value; OnChanged(); } }
@@ -45,7 +48,8 @@ namespace Game_Clipping.Models
             if (m.Success)
             {
                 Game = m.Groups[1].Value == "clip" ? "Desktop" : m.Groups[1].Value;
-                Title = m.Groups[3].Value.Length > 0 ? $"{Game} (edited)" : Game;
+                IsEdited = m.Groups[3].Value.Length > 0;
+                Title = IsEdited ? $"{Game} (edited)" : Game;
             }
             else
             {
@@ -54,6 +58,7 @@ namespace Game_Clipping.Models
             }
             var info = new FileInfo(path);
             Created = info.CreationTime;
+            SizeBytes = info.Length;
             SizeText = $"{info.Length / 1048576.0:0} MB";
         }
 
@@ -66,6 +71,7 @@ namespace Game_Clipping.Models
 
                 var video = await file.Properties.GetVideoPropertiesAsync();
                 var d = video.Duration;
+                DurationSeconds = d.TotalSeconds;
                 DurationText = d.TotalHours >= 1 ? d.ToString(@"h\:mm\:ss") : d.ToString(@"m\:ss");
                 QualityText = $"{video.Width}×{video.Height}";
 
