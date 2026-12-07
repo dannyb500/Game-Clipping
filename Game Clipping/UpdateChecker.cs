@@ -12,7 +12,7 @@ namespace Game_Clipping
     public static class UpdateChecker
     {
         // ▼ Put your GitHub "owner/repository" here (from the repo's URL), e.g. "danny/Game-Clipping"
-        public const string Repo = "YOUR-GITHUB-NAME/Game-Clipping";
+        public const string Repo = "dannyb500/Game-Clipping";
 
         public static Version Current => Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(1, 0, 0);
 

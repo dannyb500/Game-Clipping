@@ -39,13 +39,21 @@ namespace Game_Clipping.Sharing
                     var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.GifEncoderId, stream);
 
                     // Loop forever (the "NETSCAPE2.0" block every GIF player understands)
-                    await encoder.BitmapContainerProperties.SetPropertiesAsync(new[]
+                    try
                     {
-                        new KeyValuePair<string, BitmapTypedValue>("/appext/Application",
-                            new BitmapTypedValue(System.Text.Encoding.ASCII.GetBytes("NETSCAPE2.0"), PropertyType.UInt8Array)),
-                        new KeyValuePair<string, BitmapTypedValue>("/appext/Data",
-                            new BitmapTypedValue(new byte[] { 3, 1, 0, 0, 0 }, PropertyType.UInt8Array)),
-                    });
+                        await encoder.BitmapContainerProperties.SetPropertiesAsync(new[]
+                        {
+                            new KeyValuePair<string, BitmapTypedValue>("/appext/Application",
+                                new BitmapTypedValue(System.Text.Encoding.ASCII.GetBytes("NETSCAPE2.0"), PropertyType.UInt8Array)),
+                            new KeyValuePair<string, BitmapTypedValue>("/appext/Data",
+                                new BitmapTypedValue(new byte[] { 3, 1, 0, 0, 0 }, PropertyType.UInt8Array)),
+                        });
+                    }
+                    catch
+                    {
+                        // If setting animation properties fails, continue without looping metadata
+                        // Some systems may not support these properties
+                    }
 
                     ushort delay = (ushort)Math.Round(100.0 / fps);   // GIF timing is in 1/100 s
                     int total = (int)(lengthSec * fps);
