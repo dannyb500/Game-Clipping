@@ -62,7 +62,9 @@ namespace Game_Clipping.Pages
         {
             allClips.Clear();
             if (Directory.Exists(ClipperState.ClipFolder))
-                foreach (var path in Directory.GetFiles(ClipperState.ClipFolder, "*.mp4"))
+                // The clip folder and its game folders (not the Compressed share copies)
+                foreach (var path in Directory.EnumerateFiles(ClipperState.ClipFolder, "*.mp4", SearchOption.AllDirectories)
+                                              .Where(p => !p.StartsWith(Sharing.ClipCompressor.OutputFolder, StringComparison.OrdinalIgnoreCase)))
                     allClips.Add(new ClipItem(path));
 
             BuildChips();
@@ -350,18 +352,18 @@ namespace Game_Clipping.Pages
         private static readonly Dictionary<string, Windows.Media.Editing.MediaComposition> previewCache = new();
         private DateTime lastPreview;
         private bool previewBusy;
+        private static bool hovering;
 
         private async void Card_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
         {
             var card = (Grid)sender;
             if (card.DataContext is not ClipItem clip || clip.DurationSeconds is not double length) return;
-            if (card.FindName("PreviewImage") is not Image preview || card.FindName("PreviewLine") is not Microsoft.UI.Xaml.Shapes.Rectangle line) return;
+            if (card.FindName("PreviewImage") is not Image preview) return;
             var thumb = (FrameworkElement)preview.Parent;
 
             double x = e.GetCurrentPoint(thumb).Position.X;
             double fraction = Math.Clamp(x / Math.Max(1, thumb.ActualWidth), 0, 1);
-            line.Visibility = Visibility.Visible;
-            line.Margin = new Thickness(fraction * thumb.ActualWidth, 0, 0, 0);
+            hovering = true;
 
             if (previewBusy || DateTime.Now - lastPreview < TimeSpan.FromMilliseconds(120)) return;   // don't flood the decoder
             previewBusy = true;
@@ -379,7 +381,7 @@ namespace Game_Clipping.Pages
                                                                Windows.Media.Editing.VideoFramePrecision.NearestKeyFrame);
                 var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
                 await bmp.SetSourceAsync(frame);
-                if (line.Visibility == Visibility.Visible)   // still hovering
+                if (hovering)   // still over the card
                 {
                     preview.Source = bmp;
                     preview.Visibility = Visibility.Visible;
@@ -394,7 +396,7 @@ namespace Game_Clipping.Pages
             if (!on)
             {
                 if (card.FindName("PreviewImage") is Image p) p.Visibility = Visibility.Collapsed;
-                if (card.FindName("PreviewLine") is Microsoft.UI.Xaml.Shapes.Rectangle l) l.Visibility = Visibility.Collapsed;
+                hovering = false;
             }
             card.Translation = on ? new System.Numerics.Vector3(0, -3, 16) : System.Numerics.Vector3.Zero;   // z = shadow depth
             if (card.FindName("HoverOverlay") is UIElement overlay) overlay.Opacity = on ? 1 : 0;

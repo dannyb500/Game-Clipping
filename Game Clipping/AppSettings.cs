@@ -25,6 +25,7 @@ namespace Game_Clipping
         public string SaveSoundStyle { get; set; } = "Chime";       // Chime, Pop, Shutter, Rise
         public int SaveSoundVolume { get; set; } = 70;              // 0 – 100
         public DateTime LastUpdateCheck { get; set; }               // GitHub update check, once a day
+        public bool FolderPerGame { get; set; } = true;             // Clips\<Game>\... instead of all in one folder
         public int StorageLimitGB { get; set; } = 0;                // 0 = no limit; else oldest clips are deleted past this
         public List<string> FavouriteClips { get; set; } = new();   // file names (kept by the storage limit)
         public Dictionary<string, string> ClipTitles { get; set; } = new();   // file name → name you gave it

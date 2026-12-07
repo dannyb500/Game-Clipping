@@ -4,6 +4,7 @@
 #include <mfreadwrite.h>
 #include <cstring>
 #include <cstdio>
+#include <climits>
 
 #pragma comment(lib, "mfplat.lib")
 #pragma comment(lib, "mfreadwrite.lib")
@@ -67,10 +68,14 @@ static HRESULT MakeSample(const std::vector<uint8_t>& bytes, LONGLONG time, LONG
 
 HRESULT WriteMp4(const wchar_t* path,
     const std::vector<EncodedPacket>& video, size_t startIndex,
-    const std::vector<AudioPacket>& audio, IMFMediaType* audioType,
+    const std::vector<AudioTrack>& audioIn,
     int width, int height, int fps, int bitrate)
 {
     if (startIndex >= video.size()) return E_INVALIDARG;
+
+    // Only tracks that actually have audio
+    std::vector<const AudioTrack*> audio;
+    for (auto& t : audioIn) if (t.type && !t.packets.empty()) audio.push_back(&t);
 
     std::vector<uint8_t> seqHeader = ExtractSpsPps(video[startIndex].data);
     if (seqHeader.empty()) { printf("[save] no SPS/PPS found in keyframe\n"); return E_FAIL; }
@@ -99,35 +104,42 @@ HRESULT WriteMp4(const wchar_t* path,
     if (SUCCEEDED(hr)) hr = writer->SetInputMediaType(vStream, vType.Get(), nullptr);
     if (FAILED(hr)) { printf("[save] video stream setup failed 0x%08X\n", hr); MFShutdown(); return hr; }
 
-    // --- Audio stream (AAC, passthrough), if we have any ---
-    bool hasAudio = audioType && !audio.empty();
-    DWORD aStream = 0;
-    if (hasAudio)
+    // --- Audio streams (AAC, passthrough) ---
+    std::vector<DWORD> aStreams(audio.size());
+    for (size_t k = 0; k < audio.size(); k++)
     {
-        hr = writer->AddStream(audioType, &aStream);
-        if (SUCCEEDED(hr)) hr = writer->SetInputMediaType(aStream, audioType, nullptr);
+        hr = writer->AddStream(audio[k]->type, &aStreams[k]);
+        if (SUCCEEDED(hr)) hr = writer->SetInputMediaType(aStreams[k], audio[k]->type, nullptr);
         if (FAILED(hr))
         {
             printf("[save] audio stream setup failed 0x%08X, saving without audio\n", hr);
+            writer.Reset();
             MFShutdown();
-            return WriteMp4(path, video, startIndex, {}, nullptr, width, height, fps, bitrate);
+            return WriteMp4(path, video, startIndex, {}, width, height, fps, bitrate);
         }
     }
 
     hr = writer->BeginWriting();
     if (FAILED(hr)) { printf("[save] BeginWriting failed 0x%08X\n", hr); MFShutdown(); return hr; }
 
-    // --- Write both streams in time order, shifted so the clip starts at 0 ---
+    // --- Write every stream in time order, shifted so the clip starts at 0 ---
     LONGLONG t0 = video[startIndex].time;
-    size_t vi = startIndex, ai = 0;
+    size_t vi = startIndex;
+    std::vector<size_t> ai(audio.size(), 0);
 
-    while (SUCCEEDED(hr) && (vi < video.size() || (hasAudio && ai < audio.size())))
+    while (SUCCEEDED(hr))
     {
-        bool takeVideo = vi < video.size() &&
-            (!hasAudio || ai >= audio.size() || video[vi].time <= audio[ai].time);
+        // Pick whichever stream has the earliest next packet
+        int pick = -2;   // -2 none, -1 video, k audio track
+        LONGLONG best = LLONG_MAX;
+        if (vi < video.size()) { pick = -1; best = video[vi].time; }
+        for (size_t k = 0; k < audio.size(); k++)
+            if (ai[k] < audio[k]->packets.size() && audio[k]->packets[ai[k]].time < best)
+            { pick = (int)k; best = audio[k]->packets[ai[k]].time; }
+        if (pick == -2) break;
 
         ComPtr<IMFSample> sample;
-        if (takeVideo)
+        if (pick == -1)
         {
             const auto& p = video[vi++];
             hr = MakeSample(p.data, p.time - t0, p.duration, p.keyframe, sample);
@@ -135,9 +147,9 @@ HRESULT WriteMp4(const wchar_t* path,
         }
         else
         {
-            const auto& p = audio[ai++];
+            const auto& p = audio[pick]->packets[ai[pick]++];
             hr = MakeSample(p.data, p.time - t0, p.duration, true, sample);
-            if (SUCCEEDED(hr)) hr = writer->WriteSample(aStream, sample.Get());
+            if (SUCCEEDED(hr)) hr = writer->WriteSample(aStreams[pick], sample.Get());
         }
     }
 

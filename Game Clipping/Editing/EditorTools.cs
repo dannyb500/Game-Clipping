@@ -46,6 +46,67 @@ namespace Game_Clipping.Editing
             await comp.RenderToFileAsync(dst, MediaTrimmingPreference.Precise, profile).AsTask(progress);
         }
 
+        // ---------- Normal speed with audio levels (and optionally vertical) ----------
+        // Clips recorded with the mic on have 3 audio tracks: 0 = game + mic, 1 = game, 2 = mic.
+        // gameVolume / micVolume: 1 = as recorded, 0 = muted, up to 2 = twice as loud.
+        // Clips with one track: gameVolume sets the volume of everything.
+        public static async Task SaveAsync(StorageFile src, StorageFile dst, double start, double end, double duration,
+                                           double gameVolume, double micVolume, bool vertical, double cropPosition,
+                                           IProgress<double> progress)
+        {
+            async Task<MediaClip> Load(int track, double volume)
+            {
+                var c = await MediaClip.CreateFromFileAsync(src);
+                c.TrimTimeFromStart = TimeSpan.FromSeconds(start);
+                c.TrimTimeFromEnd = TimeSpan.FromSeconds(Math.Max(0, duration - end));
+                if (track >= 0 && c.EmbeddedAudioTracks.Count > track) c.SelectedEmbeddedAudioTrackIndex = (uint)track;
+                c.Volume = volume;
+                return c;
+            }
+
+            var probe = await MediaClip.CreateFromFileAsync(src);
+            bool split = probe.EmbeddedAudioTracks.Count >= 3;
+            var video = probe.GetVideoEncodingProperties();
+
+            // Main picture + game sound (or everything, for single-track clips)
+            var main = await Load(split ? 1 : 0, gameVolume);
+            var comp = new MediaComposition();
+            MediaEncodingProfile profile;
+
+            if (vertical)
+            {
+                uint outH = Math.Min(video.Height, 1920u) & ~1u;
+                uint outW = (uint)(outH * 9 / 16) & ~1u;
+                double scaledW = video.Width * (outH / (double)video.Height);
+                comp.Clips.Add(MediaClip.CreateFromColor(Microsoft.UI.Colors.Black, main.TrimmedDuration));
+                var layer = new MediaOverlayLayer();
+                layer.Overlays.Add(new MediaOverlay(main,
+                    new Rect(-(scaledW - outW) * Math.Clamp(cropPosition, 0, 1), 0, scaledW, outH), 1.0) { AudioEnabled = true });
+                comp.OverlayLayers.Add(layer);
+
+                profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
+                profile.Video.Width = outW;
+                profile.Video.Height = outH;
+                profile.Video.Bitrate = 12_000_000;
+                if (video.FrameRate.Numerator > 0) { profile.Video.FrameRate.Numerator = video.FrameRate.Numerator; profile.Video.FrameRate.Denominator = video.FrameRate.Denominator; }
+            }
+            else
+            {
+                comp.Clips.Add(main);
+                profile = await MediaEncodingProfile.CreateFromFileAsync(src);   // same size and quality as the clip
+            }
+
+            // Mic as a second, invisible layer that only adds its sound
+            if (split && micVolume > 0)
+            {
+                var micLayer = new MediaOverlayLayer();
+                micLayer.Overlays.Add(new MediaOverlay(await Load(2, micVolume), new Rect(0, 0, 2, 2), 0.0) { AudioEnabled = true });
+                comp.OverlayLayers.Add(micLayer);
+            }
+
+            await comp.RenderToFileAsync(dst, MediaTrimmingPreference.Precise, profile).AsTask(progress);
+        }
+
         // ---------- Slow motion (no sound: slowed-down audio sounds wrong) ----------
         // Every original frame is kept and shown for longer, so 60 fps at 50% plays back as smooth 30 fps.
         // vertical: also crop to 9:16 at cropPosition.

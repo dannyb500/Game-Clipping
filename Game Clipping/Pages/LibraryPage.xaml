@@ -180,7 +180,6 @@
                                     <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
                                     <!-- Hover preview: frames from where the mouse is, left = start, right = end -->
                                     <Image x:Name="PreviewImage" Stretch="UniformToFill" Visibility="Collapsed" />
-                                    <Rectangle x:Name="PreviewLine" Width="2" HorizontalAlignment="Left" Fill="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
 
                                     <!-- Length, top left -->
                                     <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6"

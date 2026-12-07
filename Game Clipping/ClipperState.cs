@@ -174,6 +174,10 @@ namespace Game_Clipping
         public static event Action? OpenSettingsRequested;
         public static void OpenSettings() => OpenSettingsRequested?.Invoke();
 
+        // Editor › Back to library (goes through the main window so the side rail stays in step)
+        public static event Action? OpenLibraryRequested;
+        public static void OpenLibrary() => OpenLibraryRequested?.Invoke();
+
         public static void OpenInEditor(string path)
         {
             CurrentClip = path;

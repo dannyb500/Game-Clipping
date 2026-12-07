@@ -40,6 +40,7 @@ namespace Game_Clipping.Pages
             OverlaySwitch.IsOn = ClipperState.Settings.ShowOverlay;
             NotificationSwitch.IsOn = ClipperState.Settings.ShowNotification;
             SoundSwitch.IsOn = ClipperState.Settings.PlaySaveSound;
+            FolderPerGameSwitch.IsOn = ClipperState.Settings.FolderPerGame;
             foreach (var style in SaveSound.Styles) SoundStyleBox.Items.Add(style);
             SoundStyleBox.SelectedItem = ClipperState.Settings.SaveSoundStyle;
             if (SoundStyleBox.SelectedIndex < 0) SoundStyleBox.SelectedIndex = 0;
@@ -218,6 +219,13 @@ namespace Game_Clipping.Pages
             ClipperState.Settings.ShowOverlay = OverlaySwitch.IsOn;
             ClipperState.Settings.ShowNotification = NotificationSwitch.IsOn;
             ClipperState.Settings.PlaySaveSound = SoundSwitch.IsOn;
+            ClipperState.Settings.Save();
+        }
+
+        private void FolderPerGame_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (loading) return;
+            ClipperState.Settings.FolderPerGame = FolderPerGameSwitch.IsOn;
             ClipperState.Settings.Save();
         }
 

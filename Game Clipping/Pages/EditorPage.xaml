@@ -43,7 +43,7 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Stretch="Uniform" SizeChanged="Player_SizeChanged">
+                <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="False" Stretch="Uniform" SizeChanged="Player_SizeChanged">
                     <!-- Only the controls a clip editor needs: no cast, zoom or mini-player buttons -->
                     <MediaPlayerElement.TransportControls>
                         <MediaTransportControls x:Name="PlayerControls" Loaded="Controls_Loaded" />
@@ -58,7 +58,44 @@
                 </Canvas>
 
                 <!-- Trim timeline: drag the two handles -->
-                <Grid x:Name="TrimTrack" Grid.Row="1" Height="56" CornerRadius="6"
+                <!-- Time + player buttons (above the timeline, like Discord) -->
+                <Grid Grid.Row="1" ColumnSpacing="8">
+                    <Grid.Resources>
+                        <Style x:Key="BarButton" TargetType="Button">
+                            <Setter Property="Width" Value="36" />
+                            <Setter Property="Height" Value="36" />
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="CornerRadius" Value="18" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderThickness" Value="0" />
+                        </Style>
+                    </Grid.Resources>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="TimeText" FontSize="13" VerticalAlignment="Center" FontFamily="Consolas" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                        <Button Style="{StaticResource BarButton}" Click="Back5_Click" ToolTipService.ToolTip="Back 5 s">
+                            <FontIcon Glyph="&#xED3C;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Width="44" Height="44" CornerRadius="22" Click="PlayPause_Click" ToolTipService.ToolTip="Play / pause (Space)">
+                            <FontIcon x:Name="PlayIcon" Glyph="&#xE768;" FontSize="18" />
+                        </Button>
+                        <Button Style="{StaticResource BarButton}" Click="Forward5_Click" ToolTipService.ToolTip="Forward 5 s">
+                            <FontIcon Glyph="&#xED3D;" FontSize="16" />
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
+                        <ToggleButton x:Name="LoopToggle" IsChecked="True" Width="36" Height="36" Padding="0" CornerRadius="18" ToolTipService.ToolTip="Repeat the trimmed part">
+                            <FontIcon Glyph="&#xE8EE;" FontSize="14" />
+                        </ToggleButton>
+                        <Button Style="{StaticResource BarButton}" Click="ResetTrim_Click" ToolTipService.ToolTip="Reset trim to the whole clip">
+                            <FontIcon Glyph="&#xE777;" FontSize="14" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <Grid x:Name="TrimTrack" Grid.Row="2" Height="56" CornerRadius="6"
                       Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" SizeChanged="TrimTrack_SizeChanged"
                       PointerPressed="TrimTrack_PointerPressed">
                     <Rectangle x:Name="LeftShade" HorizontalAlignment="Left" Fill="#99000000" />
@@ -74,10 +111,7 @@
                                 ToolTipService.ToolTip="Drag to set the end" />
                 </Grid>
 
-                <Grid Grid.Row="2">
-                    <TextBlock Text="0:00" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <TextBlock x:Name="TotalText" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                </Grid>
+
             </Grid>
 
             <Border Grid.Column="1" Padding="16" CornerRadius="8" VerticalAlignment="Top"
@@ -96,6 +130,11 @@
                         <NumberBox x:Name="EndBox" Grid.Column="1" Header="End (s)" SmallChange="0.1" LargeChange="1"
                                    SpinButtonPlacementMode="Compact" ValueChanged="EndBox_ValueChanged" />
                     </Grid>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                        <Button Content="Start here (I)" HorizontalAlignment="Stretch" Click="StartHere_Click" />
+                        <Button Grid.Column="1" Content="End here (O)" HorizontalAlignment="Stretch" Click="EndHere_Click" />
+                    </Grid>
                     <TextBlock x:Name="LengthText" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
                     <!-- Shape: normal, or tall 9:16 for TikTok / Shorts / Reels -->
@@ -112,11 +151,44 @@
                         </Grid>
                     </StackPanel>
 
-                    <ComboBox x:Name="SpeedBox" Header="Speed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="Options_Changed">
-                        <ComboBoxItem Content="Normal" Tag="1" />
-                        <ComboBoxItem Content="Slow motion 50%" Tag="0.5" />
-                        <ComboBoxItem Content="Slow motion 25%" Tag="0.25" />
-                    </ComboBox>
+                    <!-- Speed: 100% = normal, lower = slow motion -->
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock Text="Speed" />
+                            <TextBlock x:Name="SpeedText" Text="100% (normal)" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                        <Slider x:Name="SpeedSlider" Minimum="10" Maximum="100" Value="100" StepFrequency="5" ValueChanged="Speed_Changed" />
+                    </StackPanel>
+                    <!-- Audio: one row per track, click the speaker to mute it (like Discord) -->
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Audio" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <Grid x:Name="GameRow" ColumnSpacing="10" Padding="8,4" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="80" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE7FC;" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock x:Name="GameLabel" Grid.Column="1" Text="Game" VerticalAlignment="Center" />
+                            <Slider x:Name="GameVolumeSlider" Grid.Column="2" Minimum="0" Maximum="200" Value="100" StepFrequency="5"
+                                    VerticalAlignment="Center" ValueChanged="Volume_Changed" ToolTipService.ToolTip="Volume" />
+                            <Button x:Name="GameMute" Grid.Column="3" Click="GameMute_Click" Padding="6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Mute">
+                                <FontIcon x:Name="GameMuteIcon" Glyph="&#xE767;" FontSize="14" />
+                            </Button>
+                        </Grid>
+                        <Grid x:Name="MicRow" ColumnSpacing="10" Padding="8,4" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="80" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE720;" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="Microphone" VerticalAlignment="Center" />
+                            <Slider x:Name="MicVolumeSlider" Grid.Column="2" Minimum="0" Maximum="200" Value="100" StepFrequency="5"
+                                    VerticalAlignment="Center" ValueChanged="Volume_Changed" ToolTipService.ToolTip="Volume" />
+                            <Button x:Name="MicMute" Grid.Column="3" Click="MicMute_Click" Padding="6" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Mute">
+                                <FontIcon x:Name="MicMuteIcon" Glyph="&#xE767;" FontSize="14" />
+                            </Button>
+                        </Grid>
+                        <TextBlock x:Name="AudioNote" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+
                     <TextBlock x:Name="OptionsNote" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
@@ -126,7 +198,10 @@
                             <TextBlock Text="Export GIF (copies it)" />
                         </StackPanel>
                     </Button>
+                    <TextBlock Text="Space play/pause · I/O start/end · ← → 1 s (Shift: 5 s) · , . one frame · Ctrl+S save"
+                               FontSize="11" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                     <ProgressBar x:Name="SaveProgress" Visibility="Collapsed" Maximum="100" />
+                    <HyperlinkButton x:Name="ShowSavedButton" Content="Show saved clip in folder" Visibility="Collapsed" Padding="0" Click="ShowSaved_Click" />
                     <TextBlock x:Name="SaveStatus" FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </Border>

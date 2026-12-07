@@ -47,7 +47,12 @@ static PacketBuffer      g_video;        // encoded video, last ~30 s
 static AudioBuffer       g_audioBuf;     // encoded audio, last ~35 s
 
 static AudioCapture      g_audio;
-static AudioEncoder      g_aac;
+static AudioEncoder      g_aac;           // track 1: game + mic (plays by default)
+// With the mic on, two extra tracks so the Editor can mute or balance them later
+static AudioEncoder      g_aacGame, g_aacMic;
+static bool              g_aacSplitReady = false;
+static AudioBuffer       g_bufGame, g_bufMic;
+static ComPtr<IMFMediaType> g_aacGameType, g_aacMicType;
 static bool              g_aacReady = false;
 static LONGLONG          g_audioStart = -1;  // time of the first audio sample
 static LONGLONG          g_audioPos = 0;     // sample frames encoded so far
@@ -79,11 +84,14 @@ static void OnAudio(const float* samples, UINT32 frames, LONGLONG time)
     int rate = g_audio.SampleRate();
 
     // Mix the microphone in (if on), into our own copy of the samples
-    static thread_local std::vector<float> mixed;
+    static thread_local std::vector<float> mixed, micOnly;
+    const float* gameOnly = samples;
     if (g_micEnabled)
     {
+        micOnly.assign((size_t)frames * channels, 0.0f);
+        g_mic.MixInto(micOnly.data(), frames, g_micGain);   // the mic on its own
         mixed.assign(samples, samples + (size_t)frames * channels);
-        g_mic.MixInto(mixed.data(), frames, g_micGain);
+        for (size_t i = 0; i < mixed.size(); i++) mixed[i] += micOnly[i];
         samples = mixed.data();
     }
 
@@ -102,6 +110,16 @@ static void OnAudio(const float* samples, UINT32 frames, LONGLONG time)
         MFCreateMediaType(&g_aacType);
         g_aac.OutputType()->CopyAllItems(g_aacType.Get());
     }
+    if (g_micEnabled && !g_aacSplitReady)
+    {
+        g_aacSplitReady = g_aacGame.Init(rate, channels, AUDIO_BITRATE) && g_aacMic.Init(rate, channels, 96000);
+        if (g_aacSplitReady)
+        {
+            std::lock_guard<std::mutex> g(g_aacTypeLock);
+            MFCreateMediaType(&g_aacGameType); g_aacGame.OutputType()->CopyAllItems(g_aacGameType.Get());
+            MFCreateMediaType(&g_aacMicType);  g_aacMic.OutputType()->CopyAllItems(g_aacMicType.Get());
+        }
+    }
 
     // Timestamps: start at the real (QPC) time of the first sample, then count samples.
     // Counting keeps the audio perfectly continuous; the silence filling keeps it on time.
@@ -115,6 +133,17 @@ static void OnAudio(const float* samples, UINT32 frames, LONGLONG time)
     {
         g_aacPackets++;
         g_audioBuf.Push(std::move(p));
+    }
+
+    // Separate game and mic tracks, same timestamps
+    if (g_micEnabled && g_aacSplitReady)
+    {
+        packets.clear();
+        g_aacGame.Encode(gameOnly, frames, t, packets);
+        for (auto& p : packets) g_bufGame.Push(std::move(p));
+        packets.clear();
+        g_aacMic.Encode(micOnly.data(), frames, t, packets);
+        for (auto& p : packets) g_bufMic.Push(std::move(p));
     }
 }
 
@@ -364,7 +393,7 @@ static void CaptureLoop()
 
 // ================= Exported functions =================
 
-CLIP_API int Engine_Version() { return 13; }
+CLIP_API int Engine_Version() { return 14; }
 
 CLIP_API void Engine_ConfigureMic(int enabled, const wchar_t* deviceId, float volume)
 {
@@ -415,6 +444,9 @@ CLIP_API int Engine_Start(int clipSeconds)
     g_video.Clear();
     g_audioBuf.SetMaxDuration((clipSeconds + 5) * 10'000'000LL);
     g_audioBuf.Clear();
+    g_bufGame.SetMaxDuration((clipSeconds + 5) * 10'000'000LL); g_bufGame.Clear();
+    g_bufMic.SetMaxDuration((clipSeconds + 5) * 10'000'000LL);  g_bufMic.Clear();
+    g_aacSplitReady = false;
 
     g_aacReady = false;
     g_audioStart = -1;
@@ -454,9 +486,13 @@ CLIP_API void Engine_Stop()
     g_mic.Stop();
     g_audio.Stop();
     g_aac.Shutdown();
+    g_aacGame.Shutdown();
+    g_aacMic.Shutdown();
     {
         std::lock_guard<std::mutex> g(g_aacTypeLock);
         g_aacType.Reset();
+        g_aacGameType.Reset();
+        g_aacMicType.Reset();
     }
     printf("[engine] stopped\n");
 }
@@ -476,17 +512,24 @@ CLIP_API int Engine_SaveClip(const wchar_t* path)
     LONGLONG clipStart = video[startIdx].time;
 
     // The audio that covers the same time span
-    auto audio = g_audioBuf.Range(clipStart, end);
-    ComPtr<IMFMediaType> aType;
+    // Track 1 = game + mic (what players play); with the mic on, 2 = game only, 3 = mic only
+    ComPtr<IMFMediaType> aType, gType, mType;
     {
         std::lock_guard<std::mutex> g(g_aacTypeLock);
-        aType = g_aacType;
+        aType = g_aacType; gType = g_aacGameType; mType = g_aacMicType;
+    }
+    std::vector<AudioTrack> tracks;
+    tracks.push_back({ g_audioBuf.Range(clipStart, end), aType.Get() });
+    if (g_micEnabled && gType && mType)
+    {
+        tracks.push_back({ g_bufGame.Range(clipStart, end), gType.Get() });
+        tracks.push_back({ g_bufMic.Range(clipStart, end), mType.Get() });
     }
 
-    wprintf(L"[save] %.1fs, %zu video + %zu audio packets -> %s\n",
-        (end - clipStart) / 1e7, video.size() - startIdx, audio.size(), path);
+    wprintf(L"[save] %.1fs, %zu video packets, %zu audio track(s) -> %s\n",
+        (end - clipStart) / 1e7, video.size() - startIdx, tracks.size(), path);
 
-    HRESULT hr = WriteMp4(path, video, startIdx, audio, aType.Get(),
+    HRESULT hr = WriteMp4(path, video, startIdx, tracks,
         g_width, g_height, FPS_OUT, BITRATE);
     if (FAILED(hr)) return 2;
 

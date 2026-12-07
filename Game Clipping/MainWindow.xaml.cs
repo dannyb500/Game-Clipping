@@ -119,6 +119,7 @@ namespace Game_Clipping
             // Library's Trim button → switch to the Editor tab
             ClipperState.OpenEditorRequested += () => NavigateTo("Editor");
             ClipperState.OpenSettingsRequested += () => NavigateTo("Settings");
+            ClipperState.OpenLibraryRequested += () => NavigateTo("Library");
 
             // Clear filters (in the Library) empties the search box too
             ClipperState.SearchChanged += () =>
@@ -227,7 +228,8 @@ namespace Game_Clipping
 
         private void NavigateTo(string page)
         {
-            if (page == currentPage) return;
+            // Editor always reloads (a new clip may have been picked); other tabs only if not already there
+            if (page == currentPage && page != "Editor") return;
             currentPage = page;
 
             // Highlight the chosen tab: soft background + accent bar
@@ -391,10 +393,13 @@ namespace Game_Clipping
             }
 
             // File name: "<Game>_<date>_<time>.mp4", so the Library can show and filter by game
+            var st0 = ClipperState.Settings;
             string game = ClipperState.CurrentGame ?? "Desktop";
             game = string.Join("", game.Split(Path.GetInvalidFileNameChars())).Trim();
-            Directory.CreateDirectory(ClipperState.ClipFolder);
-            string file = Path.Combine(ClipperState.ClipFolder, $"{game}_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+            // Each game in its own folder (if on)
+            string folder = st0.FolderPerGame ? Path.Combine(ClipperState.ClipFolder, game) : ClipperState.ClipFolder;
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, $"{game}_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
 
             int result = await Task.Run(() => ClipEngine.Engine_SaveClip(file));
             Log(result == 0 ? $"Saved: {file}" : $"Save failed (code {result})");
