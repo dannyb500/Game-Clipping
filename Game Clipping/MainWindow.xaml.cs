@@ -232,6 +232,7 @@ namespace Game_Clipping
         {
             var st = ClipperState.Settings;
             ClipEngine.Engine_Configure(st.Fps, st.BitrateKbps, st.RecordAudio ? 1 : 0);
+            ClipEngine.Engine_ConfigureMic(st.RecordAudio && st.MicEnabled ? 1 : 0, st.MicDeviceId, (float)st.MicVolume);
 
             // Record the game's window, or the whole monitor
             IntPtr target = IntPtr.Zero;
@@ -278,7 +279,9 @@ namespace Game_Clipping
 
             if (!engineRunning)
             {
-                Log("Alt+F9 pressed, but the replay buffer is off (no game running)");
+                Log("Save pressed, but the replay buffer is off (no game running)");
+                if (ClipperState.Settings.ShowOverlay)
+                    ClipEngine.Engine_ShowOverlay("Not recording", "No game is running right now", 2500, 0);
                 return;
             }
 
@@ -291,10 +294,18 @@ namespace Game_Clipping
             int result = await Task.Run(() => ClipEngine.Engine_SaveClip(file));
             Log(result == 0 ? $"Saved: {file}" : $"Save failed (code {result})");
 
+            var st = ClipperState.Settings;
             if (result == 0)
             {
                 ClipperState.NotifyClipsChanged(); // the Library page refreshes itself
-                await ShowClipSavedNotification(file);
+                if (st.ShowOverlay)
+                    ClipEngine.Engine_ShowOverlay("Clip saved", $"{ClipperState.CurrentGame ?? "Desktop"} · last {st.ClipSeconds} seconds", 2500, 1);
+                if (st.ShowNotification)
+                    await ShowClipSavedNotification(file);
+            }
+            else if (st.ShowOverlay)
+            {
+                ClipEngine.Engine_ShowOverlay("Couldn't save clip", "The buffer may still be filling, try again", 3000, 0);
             }
         }
 

@@ -95,6 +95,67 @@
                 <ToggleSwitch x:Name="AudioSwitch" Grid.Column="2" OnContent="On" OffContent="Off" MinWidth="0" Toggled="AudioSwitch_Toggled" />
             </Grid>
 
+            <Grid Style="{StaticResource SettingRow}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE720;" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Microphone" />
+                    <TextBlock Text="Mixed into the clip's audio. Uses any recording device Windows lists" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="MicSwitch" Grid.Column="2" OnContent="On" OffContent="Off" MinWidth="0" Toggled="Mic_Changed" />
+            </Grid>
+            <Grid Style="{StaticResource SettingRow}" x:Name="MicDeviceRow">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE7F5;" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Microphone device" />
+                    <TextBlock Text="Pick the mic or your audio interface's input" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <ComboBox x:Name="MicDeviceBox" Grid.Column="2" Width="240" VerticalAlignment="Center" SelectionChanged="MicDevice_Changed" />
+            </Grid>
+            <Grid Style="{StaticResource SettingRow}" x:Name="MicVolumeRow">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE995;" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Microphone volume" />
+                    <TextBlock Text="Compared with the game sound" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <Slider x:Name="MicVolumeSlider" Width="160" Minimum="0" Maximum="200" StepFrequency="5" ValueChanged="MicVolume_Changed" />
+                    <TextBlock x:Name="MicVolumeText" Width="40" VerticalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+
+            <TextBlock Text="When a clip is saved" FontWeight="SemiBold" Margin="0,16,0,4" />
+            <Grid Style="{StaticResource SettingRow}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE7F4;" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Popup over the game" />
+                    <TextBlock Text="A small “Clip saved” card in the top-right corner. Doesn't take focus" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="OverlaySwitch" Grid.Column="2" OnContent="On" OffContent="Off" MinWidth="0" Toggled="Notify_Toggled" />
+            </Grid>
+            <Grid Style="{StaticResource SettingRow}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE91C;" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Windows notification" />
+                    <TextBlock Text="With Open and Trim buttons; also kept in the notification centre" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="NotificationSwitch" Grid.Column="2" OnContent="On" OffContent="Off" MinWidth="0" Toggled="Notify_Toggled" />
+            </Grid>
+
             <TextBlock Text="Games" FontWeight="SemiBold" Margin="0,16,0,4" />
             <Grid Style="{StaticResource SettingRow}">
                 <Grid.ColumnDefinitions>

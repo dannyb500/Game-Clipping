@@ -65,6 +65,15 @@ namespace Game_Clipping
             EngineSettingsChanged?.Invoke();
         }
 
+        public static void SetMic(bool enabled, string deviceId, double volume)
+        {
+            Settings.MicEnabled = enabled;
+            Settings.MicDeviceId = deviceId;
+            Settings.MicVolume = volume;
+            Settings.Save();
+            EngineSettingsChanged?.Invoke();
+        }
+
         public static void SetRecordAudio(bool on)
         {
             Settings.RecordAudio = on;

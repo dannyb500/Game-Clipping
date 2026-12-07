@@ -29,6 +29,8 @@
     <ClCompile Include="Muxer.cpp" />
     <ClCompile Include="ToneMapper.cpp" />
     <ClCompile Include="WindowCapture.cpp" />
+    <ClCompile Include="Overlay.cpp" />
+    <ClCompile Include="MicCapture.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AudioBuffer.h" />
@@ -42,6 +44,8 @@
     <ClInclude Include="PacketBuffer.h" />
     <ClInclude Include="ToneMapper.h" />
     <ClInclude Include="WindowCapture.h" />
+    <ClInclude Include="Overlay.h" />
+    <ClInclude Include="MicCapture.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

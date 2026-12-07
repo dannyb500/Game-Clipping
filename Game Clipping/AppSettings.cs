@@ -14,6 +14,11 @@ namespace Game_Clipping
         public int Fps { get; set; } = 60;
         public int BitrateKbps { get; set; } = 20000;               // video quality
         public bool RecordAudio { get; set; } = true;
+        public bool MicEnabled { get; set; } = false;
+        public string MicDeviceId { get; set; } = "";               // "" = Windows' default microphone
+        public double MicVolume { get; set; } = 1.0;                // 0 – 2 (100% = 1)
+        public bool ShowOverlay { get; set; } = true;               // popup over the game
+        public bool ShowNotification { get; set; } = true;          // Windows notification
         public uint HotkeyModifiers { get; set; } = 0x0001;         // Alt (Ctrl = 2, Shift = 4, Win = 8)
         public uint HotkeyKey { get; set; } = 0x78;                 // F9
         public bool OnlyWhileGaming { get; set; } = true;           // buffer only while a game runs

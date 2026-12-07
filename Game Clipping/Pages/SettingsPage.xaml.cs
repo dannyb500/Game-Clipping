@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using System.Diagnostics;
 using System.IO;
 using Microsoft.UI.Input;
+using Windows.Devices.Enumeration;
 using Windows.Storage.Pickers;
 using Windows.System;
 using Windows.UI.Core;
@@ -32,6 +33,12 @@ namespace Game_Clipping.Pages
             OnlyGamingSwitch.IsOn = ClipperState.Settings.OnlyWhileGaming;
             StartupSwitch.IsOn = StartupHelper.IsEnabled;
             AudioSwitch.IsOn = ClipperState.Settings.RecordAudio;
+            MicSwitch.IsOn = ClipperState.Settings.MicEnabled;
+            MicVolumeSlider.Value = ClipperState.Settings.MicVolume * 100;
+            MicVolumeText.Text = $"{MicVolumeSlider.Value:0}%";
+            OverlaySwitch.IsOn = ClipperState.Settings.ShowOverlay;
+            NotificationSwitch.IsOn = ClipperState.Settings.ShowNotification;
+            UpdateMicRows();
             SelectByTag(CaptureBox, ClipperState.Settings.CaptureGameWindow ? "window" : "screen");
             SelectByTag(QualityBox, ClipperState.Settings.BitrateKbps.ToString());
             SelectByTag(FpsBox, ClipperState.Settings.Fps.ToString());
@@ -39,6 +46,7 @@ namespace Game_Clipping.Pages
             TraySwitch.IsOn = ClipperState.Settings.CloseToTray;
             loading = false;
             RefreshGames();
+            _ = LoadMicDevicesAsync();
 
             // Keep "Detected right now" live while this page is open
             ClipperState.GameChanged += OnGameChanged;
@@ -75,7 +83,87 @@ namespace Game_Clipping.Pages
 
         private void AudioSwitch_Toggled(object sender, RoutedEventArgs e)
         {
+            UpdateMicRows();
             if (!loading) ClipperState.SetRecordAudio(AudioSwitch.IsOn);
+        }
+
+        // ---------- Microphone ----------
+        private sealed record MicChoice(string Name, string Id) { public override string ToString() => Name; }
+
+        private async System.Threading.Tasks.Task LoadMicDevicesAsync()
+        {
+            var choices = new System.Collections.Generic.List<MicChoice> { new("Windows default microphone", "") };
+            try
+            {
+                foreach (var d in await DeviceInformation.FindAllAsync(DeviceClass.AudioCapture))
+                {
+                    // WinRT IDs look like \\?\SWD#MMDEVAPI#{0.0.1.00000000}.{guid}#{...};
+                    // the engine needs the part between "MMDEVAPI#" and the next "#"
+                    int i = d.Id.IndexOf("MMDEVAPI#", StringComparison.OrdinalIgnoreCase);
+                    if (i < 0) continue;
+                    string rest = d.Id.Substring(i + 9);
+                    int end = rest.IndexOf('#');
+                    choices.Add(new(d.Name, end > 0 ? rest.Substring(0, end) : rest));
+                }
+            }
+            catch { /* no access to the device list: default only */ }
+
+            loading = true;
+            MicDeviceBox.ItemsSource = choices;
+            MicDeviceBox.SelectedItem = choices.Find(c => c.Id == ClipperState.Settings.MicDeviceId) ?? choices[0];
+            loading = false;
+        }
+
+        private void UpdateMicRows()
+        {
+            // The mic is mixed into the game audio, so it needs audio recording on
+            MicSwitch.IsEnabled = AudioSwitch.IsOn;
+            bool on = AudioSwitch.IsOn && MicSwitch.IsOn;
+            MicDeviceRow.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            MicVolumeRow.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void Mic_Changed(object sender, RoutedEventArgs e)
+        {
+            UpdateMicRows();
+            SaveMic();
+        }
+
+        private void MicDevice_Changed(object sender, SelectionChangedEventArgs e) => SaveMic();
+
+        // Dragging the slider fires many changes; save once it has stopped for a moment
+        // (saving restarts the replay buffer, so don't do it on every step)
+        private Microsoft.UI.Dispatching.DispatcherQueueTimer? volumeTimer;
+
+        private void MicVolume_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (MicVolumeText != null) MicVolumeText.Text = $"{e.NewValue:0}%";
+            if (loading) return;
+            if (volumeTimer == null)
+            {
+                volumeTimer = DispatcherQueue.CreateTimer();
+                volumeTimer.Interval = TimeSpan.FromMilliseconds(600);
+                volumeTimer.IsRepeating = false;
+                volumeTimer.Tick += (t, a) => SaveMic();
+            }
+            volumeTimer.Stop();
+            volumeTimer.Start();
+        }
+
+        private void SaveMic()
+        {
+            if (loading) return;
+            string id = (MicDeviceBox.SelectedItem as MicChoice)?.Id ?? "";
+            ClipperState.SetMic(MicSwitch.IsOn, id, MicVolumeSlider.Value / 100.0); // restarts the buffer
+        }
+
+        // ---------- When a clip is saved ----------
+        private void Notify_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (loading) return;
+            ClipperState.Settings.ShowOverlay = OverlaySwitch.IsOn;
+            ClipperState.Settings.ShowNotification = NotificationSwitch.IsOn;
+            ClipperState.Settings.Save();
         }
 
         // ---------- Save clip shortcut ----------

@@ -10,6 +10,9 @@
 #include "Muxer.h"
 #include "Clock.h"
 #include "WindowCapture.h"
+#include "MicCapture.h"
+#include "Overlay.h"
+#include <string>
 #include <windows.h>
 #include <cstdio>
 #include <cmath>
@@ -26,7 +29,11 @@ static const int AUDIO_BITRATE = 192'000;      // 96000, 128000, 160000 or 19200
 
 // ---------- Engine state ----------
 static bool              g_audioEnabled = true;
-static HWND              g_targetWindow = nullptr;   // game window to record, or null = whole monitor
+static HWND              g_targetWindow = nullptr;
+static MicCapture        g_mic;
+static bool              g_micEnabled = false;
+static std::wstring      g_micDevice;                 // empty = default microphone
+static float             g_micGain = 1.0f;   // game window to record, or null = whole monitor
 static std::thread       g_thread;
 static std::atomic<bool> g_running = false;
 static int               g_clipSeconds = 30;
@@ -66,6 +73,15 @@ static void OnAudio(const float* samples, UINT32 frames, LONGLONG time)
 {
     int channels = g_audio.Channels();
     int rate = g_audio.SampleRate();
+
+    // Mix the microphone in (if on), into our own copy of the samples
+    static thread_local std::vector<float> mixed;
+    if (g_micEnabled)
+    {
+        mixed.assign(samples, samples + (size_t)frames * channels);
+        g_mic.MixInto(mixed.data(), frames, g_micGain);
+        samples = mixed.data();
+    }
 
     float peak = 0.0f;
     for (UINT32 i = 0; i < frames * (UINT32)channels; i++)
@@ -301,7 +317,20 @@ static void CaptureLoop()
 
 // ================= Exported functions =================
 
-CLIP_API int Engine_Version() { return 9; }
+CLIP_API int Engine_Version() { return 10; }
+
+CLIP_API void Engine_ConfigureMic(int enabled, const wchar_t* deviceId, float volume)
+{
+    if (g_running) { printf("[engine] ConfigureMic ignored: stop the engine first\n"); return; }
+    g_micEnabled = enabled != 0;
+    g_micDevice = deviceId ? deviceId : L"";
+    g_micGain = (std::max)(0.0f, (std::min)(volume, 4.0f));
+}
+
+CLIP_API void Engine_ShowOverlay(const wchar_t* title, const wchar_t* subtitle, int durationMs, int success)
+{
+    Overlay_Show(title, subtitle, durationMs, success != 0);
+}
 
 CLIP_API void Engine_SetCaptureWindow(void* hwnd)
 {
@@ -334,6 +363,8 @@ CLIP_API int Engine_Start(int clipSeconds)
         printf("[engine] audio is off\n");
     else if (!g_audio.Start(OnAudio))
         printf("[engine] audio capture failed, continuing without audio\n");
+    else if (g_micEnabled && !g_mic.Start(g_micDevice, g_audio.SampleRate(), g_audio.Channels()))
+        printf("[engine] microphone failed, continuing without it\n");
 
     g_running = true;
     g_thread = std::thread(CaptureLoop);
@@ -347,6 +378,7 @@ CLIP_API void Engine_Stop()
     g_running = false;
     if (g_thread.joinable()) g_thread.join();
 
+    g_mic.Stop();
     g_audio.Stop();
     g_aac.Shutdown();
     {
